@@ -135,6 +135,12 @@ export function retargetWeaponArt(
   const missileSprite = project.missileSprite
     ? { ...project.missileSprite, sheet: move(project.missileSprite.sheet) ?? project.missileSprite.sheet }
     : project.missileSprite;
+  const muzzleFlash = project.muzzleFlash
+    ? {
+        ...project.muzzleFlash,
+        sheetPath: move(project.muzzleFlash.sheetPath) ?? project.muzzleFlash.sheetPath,
+      }
+    : project.muzzleFlash;
 
   const customSprites: WeaponProject['customSprites'] = {};
   for (const [key, asset] of Object.entries(project.customSprites ?? {})) {
@@ -174,7 +180,7 @@ export function retargetWeaponArt(
       }
     : project.carriedLua;
 
-  return { ...project, hold, missileSprite, customSprites, carriedLua };
+  return { ...project, hold, missileSprite, muzzleFlash, customSprites, carriedLua };
 }
 
 /**

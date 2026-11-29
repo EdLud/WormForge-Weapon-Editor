@@ -5412,3 +5412,32 @@ That check skips two fields on purpose. `body.sprite` is a hold-preview mirror o
 Coverage: `check_generator_edges.ts` has seven Armageddon cases (untouched donor, inherited subtype, nested edit, never a missile slab, homing action, subtype 24 on a grenade donor, non-Armageddon specials ignoring meteor overrides); `gen_test_pack.ts` adds `wftest.78_armageddon` with power 120 and trail 80; `check_mod_import.ts` pins the imported subtype, action, nested meteor table, sprite `66`, fuse 9000 and the absence of `missile.*` on re-export; `audit_records.ts` expects a positive meteor blast, land contact and full bounce.
 
 A known corner: a legacy subtype-24 record whose Lua still contains a `missile` slab imports as `fireType: 'power'` (the record says special, the generated claim does not), and the Armageddon panel then shows fallback values until the donor is switched. The export still writes a complete stock meteor body from the donor seed.
+
+### Spacebar / firing muzzle flash FX (`wfws.sdk 1.2.0`)
+
+- **SDK (`spec/lua_sdk/wfws_sdk/lib/wfws_trail.lua`, `wfws.sdk 1.2.0`)**: Added `M.muzzle(worm, opts)` (exact `worm_hold.rs` aim/facing/clamp trig), `M.burst(pool, count, x, y, dir_deg, facing, spread_deg, speed_override)`, `M.trigger(target, worm, opts)`, `M.on_fire(target, opts)` (`msg = "fire" | "release" | "space"`, lockstep one-shot per frame via `worm_message` and `FRAME_FINISH` `wa.world.keys().space` rising-edge tracking, weapon-scoped via `weapon = ctx.id`), and `M.off_fire(handle)`. Particle simulation stays lockstep-safe with preallocated SoA tables and `write_particle`, reset cleanly via `M.reset()`.
+- **Dual-mode editor model (`src/types/weapon.ts`, `src/data/muzzleFlash.ts`, `src/utils/muzzlePreview.ts`)**: Supports both **Custom Particles** (`wfws_trail` / `wa.draw.brush` with built-in GPU sheets, `effects.sdk` sheets, uploaded PNG/GIF strips, or generated default puff) and **`effects.sdk` Explosion Burst** (`fx.burst`), sharing a live 50 Hz preview renderer and gun-tip reticle `(forward, side, lift)`.
+- **Codegen, exporter & importer (`luaGenerator.ts`, `packExporter.ts`, `pack.ts`, `importFeatures.ts`)**: Generates `MUZZLE_POOL` or `muzzle_burst`, routes beam/timed-sequence `"auto"` triggers through `BEAM.on_discharge` and `SEQ.on_shot`, emits `[sprites."sprites/<mod>/muzzle_flash.png"]` with `gpu_prefix = "sprites/"` outside `primaryBuilderOn`, retargets `muzzleFlash.sheetPath` in multi-weapon packs, and round-trips both modes in `importFeatures.ts` while masking `muzzle_burst` from `explosionEffect`.
+- **UI (`MuzzleFlashModal.tsx`, `HoldPreview.tsx`)**: Added a dedicated **Muzzle Flash & Firing Particles** launcher button under `Firing Frames` (available even with `hold.enabled = false`) that opens `MuzzleFlashModal` with an interactive 50 Hz preview canvas and dual-mode tabs, plus a 600x600 transparent overlay canvas on `HoldPreview` triggered by Spacebar, the `SPACE` pill, and `Preview Fire`.
+- **Native repeat-fire bursts (`wfws_trail.lua`, `wfws_sprite_builder.lua`)**: Vanilla multi-bullet guns (`uzi`, `minigun`, `handgun`, `flame_thrower`) only send `MSG_FIRE_WEAPON` on trigger press and increment WA's lockstep `worm.shots_fired` against `worm.shots_to_fire > 1` on each subsequent round. `wfws_trail.on_fire` now polls `worm.shots_fired` on `FRAME_FINISH` (deduping bullet 1 with the initial `FIRE_WEAPON` frame) and `hold_fire_step` restarts the firing strip on each `shots_fired` step without triggering on sustained-beam single-shot `shots_to_fire == 1` release transitions.
+- **Note on WA stock sprite IDs (`1..696`)**: `wa.draw.brush` / `wa.draw.quad` in `WormForgeNew` requires a GPU sprite handle (virtual pack/SDK atlas IDs only) and rejects raw WA index integers, so particle sheets use built-in SDK PNGs, custom PNG/GIF strips, or `effects.sdk` bursts.
+
+### Worm Strike is strike munition 1
+
+`reqs/strike_mapping.pxl` holds four `.wep` records and no art. The only strike-header value that tracks PX's projectile type is `strike.munition` at `+0x4C`; every other header word is identical across the minimal Mine / Weapon / Worm records:
+
+- `0` Mine Strike (5 drops, plane 87, spacing 50, speed 1).
+- `1` Worm Strike (5 drops, same header). The added full weapon, `worm_strike_steps`, also uses `1` and carries 8 drops, spacing 20, plane 86, 100 damage, 100% gravity, 70% wind, 1 bounciness and a 9000 ms fuse.
+- `2` Weapon Strike, PX's "general" projectile (5 missile drops).
+
+The editor now offers Worms (1) beside Mines and Missiles in the Munition Type select and in `recordSchema.ts`. `mapRecord.ts` normalizes `"mines"`, `"worms"` and `"missiles"` to 0/1/2, and `luaGenerator.ts` keeps writing the raw `1` because the engine's `MUNITIONS` enum names only 0 and 2 while accepting numeric enum values. `.wep` and PXL imports already preserved the byte unchanged.
+
+A Worm Strike keeps only the native flyover editable. `RecordEditor.tsx` detects `strike.munition === 1`, drops the dropped-body tabs (`Missile Action`, `Explodes Into`, `Sprites & Trail`) and hides the physics and blast controls inside the first tab, which is relabeled **Strike Flyover**. The hidden values stay in the project so switching back to Mines or Missiles restores them. With Lua Airstrike Takeover enabled the flyover tab disappears too, since the takeover owns that header, leaving **Airstrike** and **Lua Script**. An amber note in the flyover explains that WA does not read the dropped-bomb body for live worms.
+
+
+### Tauri desktop EXE exports omit `wf-lib/` SDK bundles
+
+- Desktop EXE builds often stay on an older binary on a player's drive while server/installed `wfws.sdk` and `effects.sdk` in `Mods/wf-lib/` move forward, so shipping local `spec/lua_sdk/` copies inside desktop ZIPs risked overwriting newer SDKs.
+- Made `PackLibraries.wfws` optional in `src/utils/packExporter.ts` and guarded `wf-lib/wfws_sdk/` emission with `if (wfws)` alongside `if (effects)`. `validateBundle` still validates bundle-local entries, sprites, sounds, and `mod.toml` dependency declarations normally.
+- Added `isDesktopBuild()`, `shouldBundleSdks()`, and optional `emitPack(pack, { bundleSdks })` in `src/utils/modExporter.ts`: web/browser exports continue bundling both `wf-lib/wfws_sdk/` and `wf-lib/effects_sdk/`, whereas Tauri desktop builds (`isTauri()`) pass `{}` to omit `wf-lib/`.
+- Added coverage in `tools/check_pack_roundtrip.ts` verifying both paths on a `wfws.sdk` + `effects.sdk` pack.

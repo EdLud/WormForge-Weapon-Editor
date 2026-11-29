@@ -26,6 +26,7 @@ import {
   safeBundlePath,
   validateBundle,
   type PackLibraries,
+  type WfwsLibraries,
 } from '../src/utils/packExporter';
 import {
   generateModToml,
@@ -57,6 +58,7 @@ import {
 import { stockDonor, stockDonorBaseline } from '../src/data/stockDonors';
 import { DEFAULT_BODY, DEFAULT_CLUSTLET } from '../src/data/defaults';
 import { DEFAULT_FLIGHT_TRAIL } from '../src/data/flightTrail';
+import { DEFAULT_MUZZLE_FLASH } from '../src/data/muzzleFlash';
 import { DEFAULT_ROLE_ART } from '../src/data/spriteBuilder';
 import { DEFAULT_TERRAIN_STAMP } from '../src/data/terrainStamp';
 import type { PackProject, WeaponProject } from '../src/types/weapon';
@@ -66,13 +68,15 @@ import type { PackProject, WeaponProject } from '../src/types/weapon';
  * with `?raw`. The effects SDK's sheets stay out (an export fetches them, and no
  * weapon here uses effects), so this stays a pure read of two files.
  */
+const WFWS_LIBS: WfwsLibraries = {
+  modToml: readFileSync('spec/lua_sdk/wfws_sdk/mod.toml', 'utf8'),
+  spriteBuilderLua: readFileSync('spec/lua_sdk/wfws_sdk/lib/wfws_sprite_builder.lua', 'utf8'),
+  swingLua: readFileSync('spec/lua_sdk/wfws_sdk/lib/wfws_swing.lua', 'utf8'),
+  sheets: [{ path: 'wf-lib/wfws_sdk/sprites/beam_orb.png', url: 'spec/lua_sdk/wfws_sdk/sprites/beam_orb.png' }],
+};
+
 const LIBRARIES: PackLibraries = {
-  wfws: {
-    modToml: readFileSync('spec/lua_sdk/wfws_sdk/mod.toml', 'utf8'),
-    spriteBuilderLua: readFileSync('spec/lua_sdk/wfws_sdk/lib/wfws_sprite_builder.lua', 'utf8'),
-    swingLua: readFileSync('spec/lua_sdk/wfws_sdk/lib/wfws_swing.lua', 'utf8'),
-    sheets: [{ path: 'wf-lib/wfws_sdk/sprites/beam_orb.png', url: 'spec/lua_sdk/wfws_sdk/sprites/beam_orb.png' }],
-  },
+  wfws: WFWS_LIBS,
 };
 
 const fetchLocalBytes = async (url: string): Promise<Uint8Array | null> =>
@@ -1288,6 +1292,113 @@ const DECLARED_HOLD = /\[sprites\."[^"]*\/hold\.png"\]/g;
       custom: renamedPack.weapons[0].customSprites?.custom?.path,
       hook: renamedPack.weapons[0].carriedLua?.hooks?.[0]?.text,
     }),
+  );
+
+  // Muzzle flash pack export: custom PNG sheet bytes, retargeting on multi-weapon fold,
+  // and wfws_trail + effects_sdk library bundling.
+  const dummyPng = new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x10,
+    0x08, 0x06, 0x00, 0x00, 0x00,
+  ]);
+  const muzzlePack: PackProject = {
+    ...pack([
+      bareProject({
+        id: 'wfws.muzzlepack.custom',
+        name: 'Muzzle Custom',
+        muzzleFlash: {
+          ...DEFAULT_MUZZLE_FLASH,
+          enabled: true,
+          mode: 'particles',
+          art: 'custom',
+          sheetFile: new File([dummyPng], 'muzzle_flash.png', { type: 'image/png' }),
+          sheetPath: 'sprites/other/muzzle_flash.png',
+          cellW: 16,
+          cellH: 16,
+          frames: 1,
+        },
+      }),
+      bareProject({
+        id: 'wfws.muzzlepack.orb',
+        name: 'Muzzle Orb',
+        muzzleFlash: {
+          ...DEFAULT_MUZZLE_FLASH,
+          enabled: true,
+          mode: 'particles',
+          art: 'orb',
+        },
+      }),
+    ]),
+    id: 'wfws.muzzlepack',
+    name: 'Muzzle Pack',
+  };
+  const muzzleLibs: PackLibraries = {
+    wfws: {
+      ...WFWS_LIBS,
+      trailLua: readFileSync('spec/lua_sdk/wfws_sdk/lib/wfws_trail.lua', 'utf8'),
+    },
+    effects: {
+      modToml: readFileSync('spec/lua_sdk/effects_sdk/mod.toml', 'utf8'),
+      files: [
+        { path: 'wf-lib/effects_sdk/libs/px_effects.lua', text: readFileSync('spec/lua_sdk/effects_sdk/libs/px_effects.lua', 'utf8') },
+        { path: 'wf-lib/effects_sdk/libs/trail.lua', text: readFileSync('spec/lua_sdk/effects_sdk/libs/trail.lua', 'utf8') },
+        { path: 'wf-lib/effects_sdk/libs/custom_explosion.lua', text: readFileSync('spec/lua_sdk/effects_sdk/libs/custom_explosion.lua', 'utf8') },
+      ],
+      sheets: [],
+    },
+  };
+  const muzzlePackFiles = await emitPackFiles(muzzlePack, muzzleLibs, fetchLocalBytes);
+  validateBundle(
+    muzzlePackFiles,
+    muzzlePack,
+    String(muzzlePackFiles.get('muzzlepack/mod.toml') ?? ''),
+    'muzzlepack',
+  );
+  ok(
+    'pack with muzzleFlash custom PNG + orb exports wfws_trail.lua and muzzle_flash.png cleanly',
+    muzzlePackFiles.has('muzzlepack/sprites/custom/muzzle_flash.png') &&
+      muzzlePackFiles.has('wf-lib/wfws_sdk/lib/wfws_trail.lua'),
+    [...muzzlePackFiles.keys()].join(', '),
+  );
+
+  // Tauri desktop EXE exports omit `wf-lib/wfws_sdk/` and `wf-lib/effects_sdk/` (`libraries = {}`),
+  // while keeping `dependencies = ["wfws.sdk", "effects.sdk"]` in `mod.toml` and passing validation.
+  const sdkDepsPack: PackProject = {
+    ...pack([
+      bareProject({
+        id: 'wfws.sdkpack.alpha',
+        name: 'SDK Pack Alpha',
+        muzzleFlash: {
+          ...DEFAULT_MUZZLE_FLASH,
+          enabled: true,
+          mode: 'explosion',
+        },
+      }),
+    ]),
+    id: 'wfws.sdkpack',
+    name: 'SDK Pack',
+  };
+  const webExportFiles = await emitPackFiles(sdkDepsPack, muzzleLibs, fetchLocalBytes);
+  const desktopExportFiles = await emitPackFiles(sdkDepsPack, {}, fetchLocalBytes);
+  const desktopModToml = String(desktopExportFiles.get('sdkpack/mod.toml') ?? '');
+  const desktopKeys = [...desktopExportFiles.keys()];
+  const webKeys = [...webExportFiles.keys()];
+  ok(
+    'web export includes wf-lib/wfws_sdk and wf-lib/effects_sdk alongside bundle',
+    webKeys.some((k) => k.startsWith('wf-lib/wfws_sdk/')) &&
+      webKeys.some((k) => k.startsWith('wf-lib/effects_sdk/')) &&
+      webExportFiles.has('sdkpack/mod.toml'),
+    webKeys.join(', '),
+  );
+  ok(
+    'desktop export ({}) omits all wf-lib/ files while keeping mod.toml SDK dependencies',
+    !desktopKeys.some((k) => k.startsWith('wf-lib/')) &&
+      desktopExportFiles.has('sdkpack/mod.toml') &&
+      desktopExportFiles.has('sdkpack/weapons/alpha.lua') &&
+      desktopModToml.includes('"wfws.sdk"') &&
+      desktopModToml.includes('"effects.sdk"'),
+    `${desktopModToml} | keys=${desktopKeys.join(', ')}`,
   );
 }
 

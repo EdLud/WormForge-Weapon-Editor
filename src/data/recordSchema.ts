@@ -810,8 +810,8 @@ export const RECORD_FIELDS: RecordFieldDef[] = [
     path: 'strike.munition',
     label: 'Munition Type',
     group: 'strike',
-    description: 'Payload dropped by the aircraft.',
-    kind: { type: 'enum', enumOptions: { 'Mines (0)': 0, 'Missiles (2)': 2 } },
+    description: 'Payload dropped by the aircraft: mines, live worms, or missiles.',
+    kind: { type: 'enum', enumOptions: { 'Mines (0)': 0, 'Worms (1)': 1, 'Missiles (2)': 2 } },
     families: ['strike'],
   },
   {

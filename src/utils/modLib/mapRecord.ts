@@ -339,8 +339,9 @@ export function mapRecord(
     set('strike.plane', text(s.take('plane')));
     set('strike.plane_sound', int(s.take('plane_sound')));
     const munition = s.take('munition');
-    if (munition === 'mines' || munition === 0) set('strike.munition', 'mines');
-    else if (munition === 'missiles' || munition === 2) set('strike.munition', 'missiles');
+    if (munition === 'mines' || munition === 0) set('strike.munition', 0);
+    else if (munition === 'worms' || munition === 1) set('strike.munition', 1);
+    else if (munition === 'missiles' || munition === 2) set('strike.munition', 2);
     else set('strike.munition', munition);
     keep(['strike'], s.remaining);
   }

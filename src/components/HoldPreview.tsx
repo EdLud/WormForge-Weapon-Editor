@@ -18,6 +18,7 @@ import {
   digArtOverrideRows,
   roamSheetPath,
   missileFlightSheetPath,
+  muzzleFlashSheetPath,
   flightTrailSheetPath,
   flightTrailRows,
   ROAM_FLY_SENTINEL,
@@ -29,7 +30,26 @@ import { NumberInput, UnitNumberInput } from './NumberInput';
 import { SheetFrameWarning } from './SheetFrameWarning';
 import { SpritePickButton } from './SpritePickButton';
 import { FlightTrailModal } from './FlightTrailModal';
+import { MuzzleFlashModal } from './MuzzleFlashModal';
 import { WormSpritesPanel } from './WormSpritesPanel';
+import {
+  mergeMuzzleFlashConfig,
+  muzzleFlashActive,
+  supportsMuzzleFlash,
+} from '../data/muzzleFlash';
+import {
+  MUZZLE_FX_SHEETS,
+  MUZZLE_SPARK_URLS,
+  computeMuzzlePoint,
+  createMuzzleLiveState,
+  drawMuzzleBursts,
+  drawMuzzleParticles,
+  drawMuzzleReticle,
+  muzzleArtPreviewUrl,
+  spawnMuzzleBurst,
+  spawnMuzzleParticles,
+  stepMuzzleLiveState,
+} from '../utils/muzzlePreview';
 import {
   HAND_LOWER_SRC,
   HAND_MID_SRC,
@@ -90,6 +110,8 @@ import {
   AlertTriangle,
   Flame,
   Palette,
+  Sparkles,
+  Crosshair,
 } from 'lucide-react';
 
 interface HoldPreviewProps {
@@ -732,6 +754,10 @@ export const HoldPreview: React.FC<HoldPreviewProps> = ({ project, onChange }) =
     return out;
   }, [playerClip, clipEcho, swingStart, swingTick]);
 
+  const muzzleModalOpenRef = useRef(false);
+  const muzzleEnabledRef = useRef(false);
+  const triggerMuzzleFxRef = useRef<() => void>(() => {});
+
   const triggerSwing = () => {
     if (!playerClip.enabled) return;
     setSwingTick(0);
@@ -744,6 +770,7 @@ export const HoldPreview: React.FC<HoldPreviewProps> = ({ project, onChange }) =
   // key, and taking it would break keyboard use of every control on the page.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (muzzleModalOpenRef.current) return;
       if (event.code !== 'Space' && event.key !== ' ') return;
       const target = event.target as HTMLElement | null;
       const tag = target?.tagName;
@@ -755,10 +782,15 @@ export const HoldPreview: React.FC<HoldPreviewProps> = ({ project, onChange }) =
       if (target?.closest('button, a[href], summary, [role="button"], [role="link"], [tabindex]')) {
         return;
       }
-      if (!playerClip.enabled) return;
+      if (!playerClip.enabled && !muzzleEnabledRef.current) return;
       event.preventDefault();
-      setSwingTick(0);
-      setSwingStart(performance.now());
+      if (playerClip.enabled) {
+        setSwingTick(0);
+        setSwingStart(performance.now());
+      }
+      if (muzzleEnabledRef.current) {
+        triggerMuzzleFxRef.current();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -914,6 +946,166 @@ export const HoldPreview: React.FC<HoldPreviewProps> = ({ project, onChange }) =
   // readout below is a percentage of that. The step is 0.5 (12.5%).
   const [missileZoom, setMissileZoom] = useState<number>(MISSILE_ZOOM_1X);
   const [aimZoom, setAimZoom] = useState<number>(1);
+  const [muzzleModalOpen, setMuzzleModalOpen] = useState(false);
+  const muzzleEnabled = muzzleFlashActive(project);
+  const muzzleCfg = useMemo(
+    () => mergeMuzzleFlashConfig(project.muzzleFlash),
+    [project.muzzleFlash],
+  );
+  muzzleModalOpenRef.current = muzzleModalOpen;
+  muzzleEnabledRef.current = muzzleEnabled;
+
+  const muzzleOverlayCanvasRef = useRef<HTMLCanvasElement>(null);
+  const muzzleLiveRef = useRef(createMuzzleLiveState());
+  const muzzleTintCacheRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
+  const muzzleFxSheetsRef = useRef<Record<string, HTMLImageElement>>({});
+  const muzzleSparkImgsRef = useRef<HTMLImageElement[]>([]);
+  const muzzleSheetImgRef = useRef<HTMLImageElement | null>(null);
+  const lastAimDrawnRef = useRef(aimAngleIndex / 31);
+  const muzzleLatestRef = useRef({
+    muzzleEnabled,
+    muzzleCfg,
+    aimAngleIndex,
+    facingRight,
+    aimZoom,
+  });
+  muzzleLatestRef.current = {
+    muzzleEnabled,
+    muzzleCfg,
+    aimAngleIndex,
+    facingRight,
+    aimZoom,
+  };
+
+  useEffect(() => {
+    if (!muzzleEnabled) return;
+    for (const [key, url] of Object.entries(MUZZLE_FX_SHEETS)) {
+      if (muzzleFxSheetsRef.current[key]) continue;
+      const img = new Image();
+      img.src = url;
+      muzzleFxSheetsRef.current[key] = img;
+    }
+    if (muzzleSparkImgsRef.current.length === 0 && MUZZLE_SPARK_URLS.length > 0) {
+      muzzleSparkImgsRef.current = MUZZLE_SPARK_URLS.map((url) => {
+        const img = new Image();
+        img.src = url;
+        return img;
+      });
+    }
+  }, [muzzleEnabled]);
+
+  const muzzlePreviewUrl = muzzleArtPreviewUrl(muzzleCfg.art, muzzleCfg.sheetPreview);
+  useEffect(() => {
+    if (!muzzleEnabled || !muzzlePreviewUrl) {
+      muzzleSheetImgRef.current = null;
+      return;
+    }
+    let cancelled = false;
+    const img = new Image();
+    img.onload = () => {
+      if (!cancelled) muzzleSheetImgRef.current = img;
+    };
+    img.src = muzzlePreviewUrl;
+    return () => {
+      cancelled = true;
+    };
+  }, [muzzleEnabled, muzzlePreviewUrl]);
+
+  const triggerMuzzleFx = () => {
+    if (!muzzleEnabledRef.current) return;
+    const cfg = muzzleLatestRef.current.muzzleCfg;
+    const aimT = lastAimDrawnRef.current;
+    const pt = computeMuzzlePoint(
+      aimT,
+      muzzleLatestRef.current.facingRight,
+      cfg.forward,
+      cfg.side,
+      cfg.lift,
+    );
+    if (cfg.mode === 'explosion') {
+      spawnMuzzleBurst(muzzleLiveRef.current, cfg.burst, pt.x, pt.y);
+    } else {
+      spawnMuzzleParticles(muzzleLiveRef.current, cfg, pt.x, pt.y, pt.dirDeg, pt.facing);
+    }
+  };
+  triggerMuzzleFxRef.current = triggerMuzzleFx;
+
+  // Live 50 Hz muzzle reticle + particle/burst overlay above the 600x600 worm canvas.
+  useEffect(() => {
+    const overlay = muzzleOverlayCanvasRef.current;
+    if (!overlay) return;
+    if (!muzzleEnabled) {
+      const ctx = overlay.getContext('2d');
+      ctx?.clearRect(0, 0, overlay.width, overlay.height);
+      return;
+    }
+    let raf = 0;
+    let last = performance.now();
+    let acc = 0;
+    const WORM_X = 184;
+    const WORM_Y = 176;
+    const ORIGIN_Y = WORM_Y - 43 + 30; // worm cell center in 300x300 map coords (163)
+
+    const drawOverlay = () => {
+      const ctx = overlay.getContext('2d');
+      if (!ctx) return;
+      const { muzzleCfg: cfg, facingRight: facingR, aimZoom: zoom } = muzzleLatestRef.current;
+      ctx.clearRect(0, 0, overlay.width, overlay.height);
+      ctx.save();
+      ctx.translate(WORM_X * 2 * (1 - zoom), WORM_Y * 2 * (1 - zoom));
+      ctx.scale(2 * zoom, 2 * zoom);
+      ctx.imageSmoothingEnabled = false;
+
+      if (cfg.mode === 'explosion') {
+        drawMuzzleBursts(
+          ctx,
+          muzzleLiveRef.current,
+          muzzleFxSheetsRef.current,
+          muzzleTintCacheRef.current,
+          WORM_X,
+          ORIGIN_Y,
+        );
+      } else {
+        drawMuzzleParticles(
+          ctx,
+          muzzleLiveRef.current,
+          cfg,
+          muzzleSheetImgRef.current,
+          muzzleSparkImgsRef.current,
+          muzzleTintCacheRef.current,
+          WORM_X,
+          ORIGIN_Y,
+        );
+      }
+
+      if (cfg.showReticle) {
+        const pt = computeMuzzlePoint(
+          lastAimDrawnRef.current,
+          facingR,
+          cfg.forward,
+          cfg.side,
+          cfg.lift,
+        );
+        drawMuzzleReticle(ctx, WORM_X + pt.x, ORIGIN_Y + pt.y, pt.dirDeg);
+      }
+      ctx.restore();
+    };
+
+    const tick = (now: number) => {
+      const dt = Math.min(100, Math.max(0, now - last));
+      last = now;
+      acc += dt;
+      while (acc >= 20) {
+        stepMuzzleLiveState(muzzleLiveRef.current, muzzleLatestRef.current.muzzleCfg);
+        acc -= 20;
+      }
+      drawOverlay();
+      raf = requestAnimationFrame(tick);
+    };
+
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [muzzleEnabled]);
   const [flightAngleDeg, setFlightAngleDeg] = useState<number>(25); // trajectory launch angle
   const [flightSpeed, setFlightSpeed] = useState<number>(14); // velocity magnitude
   const [flightMode, setFlightMode] = useState<'orbit' | 'arc' | 'static' | 'walk'>('arc');
@@ -1330,6 +1522,7 @@ export const HoldPreview: React.FC<HoldPreviewProps> = ({ project, onChange }) =
       handUpperImg: handUpperImgRef.current,
       extraHandImg: extraHandLoadedImg || extraHandImgRef.current,
     });
+    lastAimDrawnRef.current = aimDrawn;
 
     // Compose the same 300x300 scene the retired physics preview used, then
     // draw it at 2x: the simulator's default `Scale: 2x`.  The worm cell and
@@ -3022,9 +3215,10 @@ export const HoldPreview: React.FC<HoldPreviewProps> = ({ project, onChange }) =
                   · {bufferStripFrames}f
                 </span>
               ) : null}
-              {tab.id === 'firing' && hold.flashFile ? (
+              {tab.id === 'firing' && (hold.flashFile || muzzleEnabled) ? (
                 <span className="ml-1 font-mono text-[10px] text-forge-600 dark:text-forge-400">
-                  · {fireStripFrames}f
+                  {hold.flashFile ? `· ${fireStripFrames}f` : ''}
+                  {muzzleEnabled ? ' · fx' : ''}
                 </span>
               ) : null}
             </button>
@@ -3666,6 +3860,13 @@ export const HoldPreview: React.FC<HoldPreviewProps> = ({ project, onChange }) =
                 className="block w-full h-full cursor-crosshair"
                 style={{ imageRendering: 'pixelated' }}
               />
+              <canvas
+                ref={muzzleOverlayCanvasRef}
+                width={600}
+                height={600}
+                className="pointer-events-none absolute inset-0 h-full w-full"
+                style={{ imageRendering: 'pixelated' }}
+              />
 
               <div className="absolute top-2 left-2 flex items-center gap-1.5 text-[10px] font-mono bg-black/70 backdrop-blur-xs text-stone-300 px-2 py-0.5 rounded border border-white/10">
                 <span>Aim Angle: {aimAngleIndex}/31</span>
@@ -3674,18 +3875,20 @@ export const HoldPreview: React.FC<HoldPreviewProps> = ({ project, onChange }) =
               </div>
 
               {/* The Space press, next to the thing it moves. The real key
-                  works too; this is the button for a touch screen. The firing
-                  role has no clip, so the pill belongs to the aim tab only. */}
+                  works too; this is the button for a touch screen. */}
               <button
                 type="button"
-                hidden={aimTab !== 'aim'}
-                onClick={triggerSwing}
-                disabled={!playerClip.enabled}
-                aria-label="Press Space: play the swing clip in the preview"
+                hidden={aimTab !== 'aim' && !muzzleEnabled}
+                onClick={() => {
+                  triggerSwing();
+                  triggerMuzzleFx();
+                }}
+                disabled={!playerClip.enabled && !muzzleEnabled}
+                aria-label="Press Space: play swing or muzzle flash in the preview"
                 title={
-                  playerClip.enabled
-                    ? 'Play the swing clip (the same thing Space does in game)'
-                    : 'Turn on Swing on Space below to play a clip'
+                  playerClip.enabled || muzzleEnabled
+                    ? 'Play the swing clip and muzzle flash (the same thing Space does in game)'
+                    : 'Turn on Swing on Space or Muzzle Flash FX to preview Space'
                 }
                 className="absolute bottom-2 left-2 flex cursor-pointer items-center gap-1.5 rounded border border-white/15 bg-black/70 px-2 py-1 font-mono text-[10px] font-semibold text-stone-200 backdrop-blur-xs hover:bg-black/85 disabled:opacity-40"
               >
@@ -3761,7 +3964,10 @@ export const HoldPreview: React.FC<HoldPreviewProps> = ({ project, onChange }) =
             <div className="w-full max-w-[600px] flex gap-2">
               <button
                 type="button"
-                onClick={() => setFireDemoTick(0)}
+                onClick={() => {
+                  setFireDemoTick(0);
+                  triggerMuzzleFx();
+                }}
                 title={`Play both Sprite Builder firing animation and WA weaponfire* (~4 frames on WA, ${fireDemoDuration} ticks total)`}
                 className={`flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border shadow-2xs transition-colors cursor-pointer ${
                   fireDemoTick !== null
@@ -4627,7 +4833,9 @@ export const HoldPreview: React.FC<HoldPreviewProps> = ({ project, onChange }) =
                 <div className="grid grid-cols-2 gap-3">
                   <button
                     type="button"
-                    onClick={() => updateHold({ thrown: false, putAway: true })}
+                    onClick={() =>
+                      updateHold({ thrown: false, putAway: true, fireModeCustomized: true })
+                    }
                     title="Guns & bazookas (thrown = false). Held in hands; weapon can swing down into backpack on retreat."
                     aria-label="Launchable: Guns and bazookas (thrown = false). Held in hands; weapon can swing down into backpack on retreat."
                     className={`h-10 px-3 flex items-center justify-center text-xs rounded-lg border transition-all cursor-pointer ${
@@ -4640,7 +4848,9 @@ export const HoldPreview: React.FC<HoldPreviewProps> = ({ project, onChange }) =
                   </button>
                   <button
                     type="button"
-                    onClick={() => updateHold({ thrown: true, putAway: false })}
+                    onClick={() =>
+                      updateHold({ thrown: true, putAway: false, fireModeCustomized: true })
+                    }
                     title="Grenades & bananas (thrown = true). Leaves worm hand instantly on release; skips gun put-away."
                     aria-label="Throwable: Grenades and bananas (thrown = true). Leaves worm hand instantly on release; skips gun put-away."
                     className={`h-10 px-3 flex items-center justify-center text-xs rounded-lg border transition-all cursor-pointer ${
@@ -4677,7 +4887,9 @@ export const HoldPreview: React.FC<HoldPreviewProps> = ({ project, onChange }) =
                       type="checkbox"
                       checked={hold.putAway !== false}
                       disabled={hold.thrown}
-                      onChange={(e) => updateHold({ putAway: e.target.checked })}
+                      onChange={(e) =>
+                        updateHold({ putAway: e.target.checked, fireModeCustomized: true })
+                      }
                       className="rounded text-forge-600 focus:ring-forge-500 w-4 h-4 cursor-pointer shrink-0 ml-2 disabled:cursor-not-allowed"
                     />
                   </div>
@@ -4694,7 +4906,9 @@ export const HoldPreview: React.FC<HoldPreviewProps> = ({ project, onChange }) =
                       id="hold-keep-firing"
                       type="checkbox"
                       checked={hold.keepWhileFiring}
-                      onChange={(e) => updateHold({ keepWhileFiring: e.target.checked })}
+                      onChange={(e) =>
+                        updateHold({ keepWhileFiring: e.target.checked, fireModeCustomized: true })
+                      }
                       className="rounded text-forge-600 focus:ring-forge-500 w-4 h-4 cursor-pointer shrink-0 ml-2"
                     />
                   </label>
@@ -4704,6 +4918,74 @@ export const HoldPreview: React.FC<HoldPreviewProps> = ({ project, onChange }) =
           </div>
           </div>
         </div>
+        {/* Muzzle Flash & Firing Particles launcher button under Firing Frames
+            (outside hold.enabled so stock-hold guns and beams can use it too). */}
+        {aimTab === 'firing' && supportsMuzzleFlash(project) && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 bg-stone-50/70 p-3.5 dark:border-stone-800 dark:bg-stone-800/30">
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <Flame className="h-4 w-4 text-forge-500" />
+                <span className="text-xs font-bold uppercase tracking-wider text-stone-900 dark:text-stone-100">
+                  Muzzle Flash &amp; Firing Particles
+                </span>
+                {muzzleEnabled ? (
+                  <span className="rounded border border-forge-300 bg-forge-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-forge-700 dark:border-forge-700 dark:bg-forge-950/50 dark:text-forge-300">
+                    {muzzleCfg.mode === 'explosion'
+                      ? `effects.sdk burst (r=${muzzleCfg.burst.radius})`
+                      : `${muzzleCfg.count}x ${muzzleCfg.art}`}
+                  </span>
+                ) : (
+                  <span className="rounded border border-stone-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-stone-500 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-400">
+                    Off
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                Spawn custom PNG/built-in particles or an effects.sdk shockwave at the gun tip ({muzzleCfg.forward}, {muzzleCfg.side}, {muzzleCfg.lift} px) on Spacebar or fire.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label
+                htmlFor="hold-muzzle-enable"
+                className="flex h-8 cursor-pointer items-center gap-2 rounded-lg border border-stone-300 bg-white px-2.5 text-xs font-semibold text-stone-800 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-200"
+              >
+                <input
+                  id="hold-muzzle-enable"
+                  type="checkbox"
+                  checked={muzzleEnabled}
+                  onChange={(event) =>
+                    onChange({
+                      muzzleFlash: mergeMuzzleFlashConfig({
+                        ...muzzleCfg,
+                        enabled: event.target.checked,
+                      }),
+                    })
+                  }
+                  className="h-4 w-4 cursor-pointer rounded text-forge-600 focus:ring-forge-500"
+                />
+                Enable
+              </label>
+              {muzzleEnabled && (
+                <button
+                  type="button"
+                  onClick={triggerMuzzleFx}
+                  className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
+                >
+                  <Crosshair className="h-3.5 w-3.5" />
+                  Test
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setMuzzleModalOpen(true)}
+                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-forge-600 px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-forge-700"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Configure Muzzle FX...
+              </button>
+            </div>
+          </div>
+        )}
         {/* The Space swing: a keyframed clip on the held art. It is data, not
             Lua, so the preview and the game run the same numbers. */}
         {aimTab === 'aim' && (
@@ -6851,6 +7133,24 @@ export const HoldPreview: React.FC<HoldPreviewProps> = ({ project, onChange }) =
               // row above mirrors the inherited trail as active.
               trail={trailInherits ? { ...trailConfig, enabled: false } : trailConfig}
               onChange={updateActiveTrail}
+            />
+            <MuzzleFlashModal
+              open={muzzleModalOpen}
+              onClose={() => setMuzzleModalOpen(false)}
+              project={project}
+              onChange={(next) => onChange({ muzzleFlash: next.muzzleFlash })}
+              sheetPath={muzzleFlashSheetPath(project)}
+              aimIdx={aimAngleIndex}
+              facingRight={facingRight}
+              aimImg={aimImgRef.current}
+              weaponImg={weaponLoadedImg || weaponImgRef.current}
+              defaultHoldImg={defaultHoldLoaded}
+              flashImg={flashLoadedImg || flashImgRef.current}
+              bufferImg={bufferLoadedImg || bufferImgRef.current}
+              extraHandImg={extraHandLoadedImg || extraHandImgRef.current}
+              handMidImg={handMidImgRef.current}
+              handLowerImg={handLowerImgRef.current}
+              handUpperImg={handUpperImgRef.current}
             />
           </div>
         );

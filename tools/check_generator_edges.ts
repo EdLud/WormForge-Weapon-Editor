@@ -35,9 +35,10 @@ import { DEFAULT_EMITTER, DEFAULT_EMITTER_RING, DEFAULT_EMITTER_TRAIL } from '..
 import { DEFAULT_EXPLOSION_EFFECT, EXPLOSION_PRESETS } from '../src/data/explosionPresets';
 import { DEFAULT_AIRSTRIKE } from '../src/data/airstrike';
 import { DEFAULT_FIRE_SEQUENCE } from '../src/data/fireSequence';
-import { DEFAULT_BEAM } from '../src/data/beam';
+import { DEFAULT_BEAM, applyBeamHoldDefaults, isHoldFireModeUnmodified } from '../src/data/beam';
 import { DEFAULT_TERRAIN_STAMP } from '../src/data/terrainStamp';
 import { DEFAULT_FLIGHT_TRAIL } from '../src/data/flightTrail';
+import { DEFAULT_MUZZLE_FLASH } from '../src/data/muzzleFlash';
 import { scanLua } from '../src/utils/modLib/luaTable';
 import { parseWepBinary } from '../src/utils/wepParser';
 import { DEFAULT_IMPORT_HOLD, readBundleFeatures } from '../src/utils/modLib/importFeatures';
@@ -67,6 +68,7 @@ const makeProject = (patch: Partial<WeaponProject> = {}): WeaponProject => {
     body: { ...DEFAULT_BODY, ...(base.body ?? {}) },
     action: 'bounce',
     burst: 'nothing',
+    customSprites: {},
     recordOverrides: { ...(base.recordOverrides ?? {}) },
     ...patch,
   } as WeaponProject;
@@ -3011,6 +3013,283 @@ local afterHook = 42`;
     recordOverrides: { 'armageddon.meteor.explosion.power': 100 },
   });
   check('a non-Armageddon special ignores meteor overrides', !punch.includes('armageddon ='), punch);
+}
+
+// ---- Muzzle flash FX (`particles` & `explosion` modes, auto triggers) ----
+{
+  // 1. Built-in orb (`wfws.sdk` only, no `effects.sdk`, instant gun fires on press).
+  const gun = makeProject({
+    id: 'wfws.muzzle.orb',
+    based_on: 'stock.shotgun',
+    donorBaseline: stockDonorBaseline('shotgun'),
+    fireType: 'hitscan',
+    muzzleFlash: {
+      ...DEFAULT_MUZZLE_FLASH,
+      enabled: true,
+      mode: 'particles',
+      trigger: 'auto',
+      art: 'orb',
+      forward: 22,
+      side: 2,
+      lift: -3,
+      count: 12,
+    },
+  });
+  const gunLua = generateLuaCode(gun);
+  const gunDeps = autoDependenciesForProject(gun).map((d) => d.id);
+  check(
+    'muzzle particles orb uses wfws.sdk only without effects.sdk or unused trail local',
+    gunDeps.includes('wfws.sdk') &&
+      !gunDeps.includes('effects.sdk') &&
+      gunLua.includes('local particle = require("wf-lib/wfws_trail")') &&
+      !gunLua.includes('local trail = require(') &&
+      !gunLua.includes('local fx = require(') &&
+      gunLua.includes('local MUZZLE_POOL = particle.create{') &&
+      gunLua.includes('sheet = "wf-lib/wfws/sprites/beam_orb.png"') &&
+      gunLua.includes('particle.on_fire(MUZZLE_POOL, { weapon = ctx.id, msg = "fire", forward = 22, side = 2, lift = -3, count = 12,'),
+    gunLua,
+  );
+
+  // 2. Built-in effects.sdk sheet (`spark`): requires px_effects + claims fx.SPARK, without fx.install or unused trail.
+  const sparkGun = makeProject({
+    ...gun,
+    id: 'wfws.muzzle.spark',
+    muzzleFlash: {
+      ...DEFAULT_MUZZLE_FLASH,
+      enabled: true,
+      mode: 'particles',
+      art: 'spark',
+      cellW: 60,
+      cellH: 60,
+      frames: 10,
+    },
+  });
+  const sparkLua = generateLuaCode(sparkGun);
+  const sparkDeps = autoDependenciesForProject(sparkGun).map((d) => d.id);
+  check(
+    'muzzle spark requires px_effects for fx.SPARK without emitting unused trail local or fx.install',
+    sparkDeps.includes('effects.sdk') &&
+      sparkLua.includes('local fx = require("wf-lib/effects/px_effects")') &&
+      !sparkLua.includes('local trail = require(') &&
+      !sparkLua.includes('fx.install{') &&
+      sparkLua.includes('sheet = fx.SPARK') &&
+      sparkLua.includes('sprites = { fx.SPARK }'),
+    sparkLua,
+  );
+
+  // 3. Custom PNG sheet declares [sprites] in mod.toml and claims gpu_prefix = "sprites/".
+  const customGun = makeProject({
+    ...gun,
+    id: 'wfws.muzzle.custom',
+    muzzleFlash: {
+      ...DEFAULT_MUZZLE_FLASH,
+      enabled: true,
+      mode: 'particles',
+      art: 'custom',
+      frames: 4,
+      fps: 20,
+      cellW: 24,
+      cellH: 24,
+    },
+  });
+  const customLua = generateLuaCode(customGun);
+  const customToml = generateModToml(customGun);
+  check(
+    'muzzle custom PNG emits gpu_prefix and sprite sheet table in mod.toml',
+    customLua.includes('"sprites/custom/muzzle_flash.png"') &&
+      customLua.includes('gpu_prefix = "sprites/"') &&
+      customToml.includes('[sprites."sprites/custom/muzzle_flash.png"]') &&
+      customToml.includes('frames = 4') &&
+      customToml.includes('fps = 20'),
+    `${customToml}\n---\n${customLua}`,
+  );
+
+  // 4. Chargeable power grenade auto-resolves to WEAPON_RELEASED ("release").
+  const grenade = makeProject({
+    id: 'wfws.muzzle.release',
+    fireType: 'power',
+    recordOverrides: { 'fires.launch_power_pct': 0 },
+    muzzleFlash: {
+      ...DEFAULT_MUZZLE_FLASH,
+      enabled: true,
+      mode: 'particles',
+      trigger: 'auto',
+      art: 'orb',
+    },
+  });
+  const grenadeLua = generateLuaCode(grenade);
+  check(
+    'chargeable power weapon resolves auto muzzle trigger to release',
+    grenadeLua.includes('msg = "release",'),
+    grenadeLua,
+  );
+
+  // 5. Explosion burst mode (`effects.sdk` `fx.burst`) without MUZZLE_POOL.
+  const expGun = makeProject({
+    ...gun,
+    id: 'wfws.muzzle.boom',
+    muzzleFlash: {
+      ...DEFAULT_MUZZLE_FLASH,
+      enabled: true,
+      mode: 'explosion',
+      trigger: 'space',
+    },
+  });
+  const expLua = generateLuaCode(expGun);
+  check(
+    'muzzle explosion burst emits muzzle_burst + fx.install + effects.sdk claims',
+    expLua.includes('local trail = require("wf-lib/effects/trail")') &&
+      expLua.includes('local fx = require("wf-lib/effects/px_effects")') &&
+      expLua.includes('local function muzzle_burst(mx, my)') &&
+      expLua.includes('fx.burst{') &&
+      expLua.includes('particle.on_fire(muzzle_burst, { weapon = ctx.id, msg = "space",') &&
+      expLua.includes('fx.install{ trail = false, depth = { burst = wa.depth.FRONT } }') &&
+      expLua.includes('fx.STAR') &&
+      !expLua.includes('MUZZLE_POOL'),
+    expLua,
+  );
+
+  // 6. Beam + auto trigger fires directly from BEAM.on_discharge.
+  const beamMuzzle = makeProject({
+    id: 'wfws.muzzle.beam',
+    fireType: 'beam',
+    beam: { ...DEFAULT_BEAM, enabled: true },
+    muzzleFlash: {
+      ...DEFAULT_MUZZLE_FLASH,
+      enabled: true,
+      mode: 'particles',
+      trigger: 'auto',
+      art: 'orb_plasma',
+    },
+  });
+  const beamMuzzleLua = generateLuaCode(beamMuzzle);
+  check(
+    'beam with auto muzzle trigger emits BEAM.on_discharge particle.trigger without particle.on_fire',
+    beamMuzzleLua.includes('local MUZZLE_OPTS = { forward = 18, side = 0, lift = 0,') &&
+      beamMuzzleLua.includes('on_discharge = function(w) particle.trigger(MUZZLE_POOL, w, MUZZLE_OPTS) end,') &&
+      !beamMuzzleLua.includes('particle.on_fire('),
+    beamMuzzleLua,
+  );
+
+  // 7. Timed fireSequence + auto trigger fires directly from SEQ.on_shot.
+  const seqMuzzle = makeProject({
+    id: 'wfws.muzzle.seq',
+    fireSequence: {
+      ...DEFAULT_FIRE_SEQUENCE,
+      enabled: true,
+      engine: 'timed',
+      count: 4,
+      intervalMs: 120,
+    },
+    muzzleFlash: {
+      ...DEFAULT_MUZZLE_FLASH,
+      enabled: true,
+      mode: 'particles',
+      trigger: 'auto',
+      art: 'orb_soft',
+    },
+  });
+  const seqMuzzleLua = generateLuaCode(seqMuzzle);
+  check(
+    'timed sequence with auto muzzle trigger emits SEQ.on_shot particle.trigger without particle.on_fire',
+    seqMuzzleLua.includes('local MUZZLE_OPTS = { forward = 18, side = 0, lift = 0,') &&
+      seqMuzzleLua.includes('on_shot = function(_, w) particle.trigger(MUZZLE_POOL, w, MUZZLE_OPTS) end,') &&
+      !seqMuzzleLua.includes('particle.on_fire('),
+    seqMuzzleLua,
+  );
+
+  // 8. Sequenced fanned beam + auto muzzle trigger moves trigger to SEQ.on_shot (once per volley, not per pellet in BEAM.on_discharge).
+  const seqBeamMuzzle = makeProject({
+    id: 'wfws.muzzle.seqbeam',
+    fireType: 'beam',
+    beam: { ...DEFAULT_BEAM, enabled: true },
+    fireSequence: {
+      ...DEFAULT_FIRE_SEQUENCE,
+      enabled: true,
+      engine: 'timed',
+      count: 4,
+      intervalMs: 120,
+      burstSize: 3,
+      spreadDeg: 14,
+    },
+    muzzleFlash: {
+      ...DEFAULT_MUZZLE_FLASH,
+      enabled: true,
+      mode: 'particles',
+      trigger: 'auto',
+      art: 'spark',
+    },
+  });
+  const seqBeamLua = generateLuaCode(seqBeamMuzzle);
+  check(
+    'sequenced beam with auto muzzle trigger emits SEQ.on_shot particle.trigger and omits BEAM.on_discharge trigger',
+    seqBeamLua.includes('local MUZZLE_OPTS = { forward = 18, side = 0, lift = 0,') &&
+      seqBeamLua.includes('on_shot = function(_, w) particle.trigger(MUZZLE_POOL, w, MUZZLE_OPTS) end,') &&
+      !/on_discharge\s*=.*particle\.trigger/.test(seqBeamLua) &&
+      !seqBeamLua.includes('particle.on_fire('),
+    seqBeamLua,
+  );
+
+  // 9. Native gun burst + auto muzzle trigger emits PAYLOAD.on_shot particle.trigger.
+  const nativeSeqMuzzle = makeProject({
+    ...gun,
+    id: 'wfws.muzzle.nativeseq',
+    fireSequence: {
+      ...DEFAULT_FIRE_SEQUENCE,
+      enabled: true,
+      engine: 'native',
+      count: 4,
+      intervalMs: 100,
+    },
+    muzzleFlash: {
+      ...DEFAULT_MUZZLE_FLASH,
+      enabled: true,
+      mode: 'particles',
+      trigger: 'auto',
+      art: 'orb',
+    },
+  });
+  const nativeSeqLua = generateLuaCode(nativeSeqMuzzle);
+  check(
+    'native gun burst with auto muzzle trigger emits PAYLOAD.on_shot particle.trigger without particle.on_fire',
+    nativeSeqLua.includes('local MUZZLE_OPTS = { forward = 18, side = 0, lift = 0,') &&
+      nativeSeqLua.includes('on_shot = function(_, w) particle.trigger(MUZZLE_POOL, w, MUZZLE_OPTS) end,') &&
+      !nativeSeqLua.includes('particle.on_fire('),
+    nativeSeqLua,
+  );
+}
+
+// Beam hold defaults (when unmodified)
+{
+  const untouchedHold = { ...DEFAULT_IMPORT_HOLD };
+  const beamApplied = applyBeamHoldDefaults(untouchedHold);
+  check(
+    'applyBeamHoldDefaults sets launchable (thrown=false), keepWhileFiring=true, putAway=true when unmodified',
+    isHoldFireModeUnmodified(untouchedHold) &&
+      beamApplied.thrown === false &&
+      beamApplied.keepWhileFiring === true &&
+      beamApplied.putAway === true,
+  );
+
+  const customizedHold = { ...untouchedHold, fireModeCustomized: true };
+  const preservedCustomized = applyBeamHoldDefaults(customizedHold);
+  check(
+    'applyBeamHoldDefaults preserves explicit user/import hold choices when fireModeCustomized is set',
+    !isHoldFireModeUnmodified(customizedHold) &&
+      preservedCustomized.thrown === true &&
+      preservedCustomized.keepWhileFiring === false &&
+      preservedCustomized.putAway === false,
+  );
+
+  const modifiedValueHold = { ...untouchedHold, thrown: false, putAway: true, keepWhileFiring: false };
+  const preservedModifiedValue = applyBeamHoldDefaults(modifiedValueHold);
+  check(
+    'applyBeamHoldDefaults preserves non-default hold flags even without fireModeCustomized',
+    !isHoldFireModeUnmodified(modifiedValueHold) &&
+      preservedModifiedValue.thrown === false &&
+      preservedModifiedValue.putAway === true &&
+      preservedModifiedValue.keepWhileFiring === false,
+  );
 }
 
 if (failed > 0) {

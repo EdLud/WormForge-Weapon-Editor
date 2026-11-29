@@ -7,7 +7,7 @@ import { TooltipLabel, UnitNumberInput, buildTooltip } from './RecordEditor';
 import { NumberInput } from './NumberInput';
 import { recordField } from '../utils/recordField';
 import { DEFAULT_MELEE } from '../data/melee';
-import { DEFAULT_BEAM, cloneBeamConfig } from '../data/beam';
+import { DEFAULT_BEAM, applyBeamHoldDefaults, cloneBeamConfig } from '../data/beam';
 import { SpritePickButton } from './SpritePickButton';
 import {
   AlertTriangle,
@@ -489,6 +489,7 @@ export const WeaponSettings: React.FC<WeaponSettingsProps> = ({
                           ...cloneBeamConfig(project.beam ?? DEFAULT_BEAM),
                           enabled: true,
                         },
+                        ...(project.hold ? { hold: applyBeamHoldDefaults(project.hold) } : {}),
                       }
                     : project.beam
                       ? { beam: { ...project.beam, enabled: false } }

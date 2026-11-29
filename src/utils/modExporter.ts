@@ -35,7 +35,7 @@ export {
   type WfwsLibraries,
 } from './packExporter';
 
-/** The library bundles this build ships: the wfws SDK always, effects on demand. */
+/** The library bundles web exports ship: `wfws.sdk` and `effects.sdk`. */
 const LIBRARIES: PackLibraries = {
   wfws: {
     modToml: WFWS_SDK_MOD_TOML,
@@ -53,6 +53,20 @@ const LIBRARIES: PackLibraries = {
   },
 };
 
+/** True when running inside the Tauri desktop executable rather than a browser. */
+export function isDesktopBuild(): boolean {
+  return typeof window !== 'undefined' && isTauri();
+}
+
+/**
+ * Web exports bundle `wf-lib/wfws_sdk/` and `wf-lib/effects_sdk/` so browser
+ * downloads stay self-contained. Tauri desktop EXE exports omit `wf-lib/` so
+ * older local executables do not overwrite newer installed or server SDKs.
+ */
+export function shouldBundleSdks(): boolean {
+  return !isDesktopBuild();
+}
+
 /** The effects SDK's own sheets, fetched from `spec/` at export time. */
 async function fetchBytes(url: string): Promise<Uint8Array | null> {
   try {
@@ -65,8 +79,12 @@ async function fetchBytes(url: string): Promise<Uint8Array | null> {
 }
 
 /** Every file a bundle is made of, keyed by the path inside the ZIP. */
-export async function emitPack(pack: PackProject): Promise<Map<string, string | Uint8Array>> {
-  return emitPackFiles(pack, LIBRARIES, fetchBytes);
+export async function emitPack(
+  pack: PackProject,
+  options?: { bundleSdks?: boolean },
+): Promise<Map<string, string | Uint8Array>> {
+  const bundleSdks = options?.bundleSdks ?? shouldBundleSdks();
+  return emitPackFiles(pack, bundleSdks ? LIBRARIES : {}, fetchBytes);
 }
 
 /** The ZIP for one project: the same emitter a pack uses, with one weapon in it. */
@@ -111,7 +129,7 @@ export type ExportSaveResult = {
  * build) keeps its normal download.
  */
 export async function saveExportBlob(blob: Blob, fileName: string): Promise<ExportSaveResult> {
-  if (typeof window !== 'undefined' && isTauri()) {
+  if (isDesktopBuild()) {
     let defaultPath = fileName;
     try {
       defaultPath = await join(await downloadDir(), fileName);

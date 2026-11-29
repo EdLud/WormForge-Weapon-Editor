@@ -369,9 +369,23 @@ export const RecordEditor: React.FC<RecordEditorProps> = ({
   const body = project.body;
   const clustlet = body.clustlet;
   const isStrike = project.fireType === 'cursor' && !project.teleport;
+
+  // 0 mines, 1 live worms, 2 missiles (PX calls 2 "general"). The native Worm
+  // Strike reads only the flyover header, so its body tabs stay closed.
+  const strikeMunitionRaw = isStrike ? recordField(project, 'strike.munition', 2) : 2;
+  const strikeMunition =
+    strikeMunitionRaw === 'mines'
+      ? 0
+      : strikeMunitionRaw === 'worms'
+        ? 1
+        : strikeMunitionRaw === 'missiles'
+          ? 2
+          : Number(strikeMunitionRaw);
+  const isWormStrike = isStrike && strikeMunition === 1;
+
   const bitAction = bitActionOf(clustlet);
 
-  const visibleTabs = visibleRecordTabs(
+  const baseTabs = visibleRecordTabs(
     project.burst,
     bitAction,
     project.fireType,
@@ -380,6 +394,24 @@ export const RecordEditor: React.FC<RecordEditorProps> = ({
     fireSequenceMissileActive(project),
     project.specialSubtype
   );
+  // A Worm Strike still uses the flyover header, but WA ignores the dropped
+  // body (physics, action, burst, sprite). Keep those values in the project so
+  // switching back to mines or missiles restores them, and only show the tabs
+  // that can actually change what the engine reads.
+  const visibleTabs = isWormStrike
+    ? [
+        ...(project.airstrike?.enabled
+          ? []
+          : baseTabs
+              .filter((tab) => tab.id === 'missile')
+              .map((tab) => ({
+                ...tab,
+                label: 'Strike Flyover',
+                hint: 'Native Worm Strike flyover: count, spacing, drop speed, plane and sound',
+              }))),
+        ...baseTabs.filter((tab) => tab.id === 'airstrike' || tab.id === 'callbacks'),
+      ]
+    : baseTabs;
 
   // Normalize any legacy or transitional tab id cleanly so panels never blank out.
   const normalizedTab: RecordTabId = (() => {
@@ -939,9 +971,11 @@ export const RecordEditor: React.FC<RecordEditorProps> = ({
               <span>
                 <strong>Lua Airstrike Takeover</strong> owns the flyover, aircraft art, and drop
                 cadence.{' '}
-                {(project.airstrike.payload?.kind ?? 'missile') === 'missile'
-                  ? 'The physics and blast controls below configure the launched projectile sub-table.'
-                  : `Current payload is "${project.airstrike.payload?.kind}" (the bomb physics below apply only when payload kind is Missile).`}
+                {isWormStrike
+                  ? 'The native Worm Strike body is ignored; configure the takeover payload on the Airstrike tab.'
+                  : (project.airstrike.payload?.kind ?? 'missile') === 'missile'
+                    ? 'The physics and blast controls below configure the launched projectile sub-table.'
+                    : `Current payload is "${project.airstrike.payload?.kind}" (the bomb physics below apply only when payload kind is Missile).`}
               </span>
               <button
                 type="button"
@@ -960,19 +994,20 @@ export const RecordEditor: React.FC<RecordEditorProps> = ({
                 desc="Native WA aircraft pass and drop pattern. For custom speed curves, strafing, multi-part planes, or full missile effects, switch to the Airstrike tab."
               />
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                {numField('strike.count', 'Munitions Dropped', 5, 'Number of bombs or mines released across the flyover.', { min: 0, max: 50 })}
+                {numField('strike.count', 'Munitions Dropped', 5, 'Number of bombs, mines, or worms released across the flyover.', { min: 0, max: 50 })}
                 <div>
                   <TooltipLabel
                     label="Munition Type"
                     code="strike.munition"
-                    desc="Whether the aircraft drops proximity Mines or falling Missiles."
+                    desc="Whether the aircraft drops proximity Mines, live Worms, or falling Missiles (PX calls the last one General)."
                   />
                   <select
-                    value={String(field('strike.munition', 2))}
+                    value={String(strikeMunition)}
                     onChange={(e) => updateOverride('strike.munition', Number(e.target.value))}
                     className={selectClass}
                   >
                     <option value="0">Mines</option>
+                    <option value="1">Worms</option>
                     <option value="2">Missiles</option>
                   </select>
                 </div>
@@ -989,9 +1024,21 @@ export const RecordEditor: React.FC<RecordEditorProps> = ({
                 code="plane"
                 hint="Optional pack PNG replacing the flyover plane (top-level plane claim key, as in PX SetSpriteOverride 704 / Banana Express)."
               />
+              {isWormStrike && (
+                <p className="rounded-lg border border-amber-200 bg-amber-50/60 px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200">
+                  Worm Strike drops live worms, so WA does not read the dropped-bomb record body.
+                  Only the flyover fields above are used; physics, action, burst and sprite controls
+                  are hidden.
+                </p>
+              )}
             </div>
           ) : null}
 
+          {/* The native Worm Strike ignores the dropped body. Keep its values in the
+              project so switching back to mines or missiles restores them, but do
+              not offer edits the engine will discard. */}
+          {!isWormStrike && (
+            <>
           <div className="space-y-3.5">
             <SectionHeader
               title={isStrike ? 'Dropped Bomb Physics & Blast' : 'Physics & Blast'}
@@ -1203,6 +1250,8 @@ export const RecordEditor: React.FC<RecordEditorProps> = ({
               {numField('missile.explosion_sound.before', 'Lead Time', 0, 'Milliseconds before detonation to play the sound.', { step: 50, unit: 'ms' })}
             </div>
           </div>
+            </>
+          )}
         </div>
       )}
 

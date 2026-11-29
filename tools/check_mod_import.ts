@@ -33,6 +33,7 @@ import { scanLua } from '../src/utils/modLib/luaTable';
 import { DEFAULT_ROLE_ART } from '../src/data/spriteBuilder';
 import { DEFAULT_EXPLOSION_EFFECT } from '../src/data/explosionPresets';
 import { DEFAULT_FLIGHT_TRAIL } from '../src/data/flightTrail';
+import { DEFAULT_MUZZLE_FLASH } from '../src/data/muzzleFlash';
 import { DEFAULT_FIRE_SEQUENCE } from '../src/data/fireSequence';
 import { DEFAULT_CUSTOM_SOUNDS } from '../src/data/soundPresets';
 import { DEFAULT_BODY, DEFAULT_DIG, DEFAULT_FIRE, DEFAULT_ROAM } from '../src/data/defaults';
@@ -72,7 +73,7 @@ check(
   bundles.some((bundle) => bundle.id === 'wfws.sdk'),
   bundles.map((bundle) => bundle.id).join(', '),
 );
-check('test pack has 79 weapons', weapons.length === 79, String(weapons.length));
+check('test pack has 83 weapons', weapons.length === 83, String(weapons.length));
 
 const byName = new Map(weapons.map((weapon) => [weapon.name, weapon]));
 const projects = new Map<string, WeaponProject>();
@@ -113,11 +114,16 @@ for (const weapon of weapons) {
   }
   if (text.includes('local TRAIL =')) check(`${name}: ribbon trail enabled`, p.ribbonTrail.enabled);
   if (text.includes('fx.burst{') || text.includes('blast.explode{')) {
-    if (text.includes('firing.beam(') && text.includes('on_impact = function(') && !text.includes('blast.explode{')) {
+    if (text.includes('local function muzzle_burst(') && !text.includes('blast.explode{') && !text.includes('on_explode')) {
+      check(`${name}: muzzle flash explosion burst enabled`, !!p.muzzleFlash?.enabled && p.muzzleFlash.mode === 'explosion');
+    } else if (text.includes('firing.beam(') && text.includes('on_impact = function(') && !text.includes('blast.explode{')) {
       check(`${name}: beam impact burst enabled`, !!p.beam?.impactBurst?.enabled);
     } else {
       check(`${name}: explosion burst enabled`, !!p.explosionEffect?.enabled);
     }
+  }
+  if (text.includes('wf-lib/wfws_trail')) {
+    check(`${name}: muzzle flash enabled`, !!p.muzzleFlash?.enabled);
   }
   if (
     text.includes('firing.launch(') ||
@@ -197,6 +203,54 @@ for (const weapon of weapons) {
       lua.includes('        meteor = {') &&
       !/^\s+missile = \{/m.test(lua),
     lua,
+  );
+}
+
+// ---- Muzzle flash test pack weapons (WF 79..WF 82) -----------------------
+{
+  const p79 = project('WF 79 Muzzle Particles Custom PNG')!;
+  check('WF 79: muzzle flash particles enabled', p79.muzzleFlash?.enabled === true);
+  near('WF 79: mode is particles', p79.muzzleFlash?.mode, 'particles');
+  near('WF 79: art is custom', p79.muzzleFlash?.art, 'custom');
+  near('WF 79: custom PNG frames kept', p79.muzzleFlash?.frames, 4);
+  near('WF 79: custom PNG fps kept', p79.muzzleFlash?.fps, 20);
+  near('WF 79: count kept', p79.muzzleFlash?.count, 14);
+  check('WF 79: custom PNG sheet file recovered', (p79.muzzleFlash?.sheetFile?.size ?? 0) > 0);
+  check('WF 79: no carried Lua leak', (p79.carriedLua?.hooks?.length ?? 0) === 0);
+
+  const p80 = project('WF 80 Muzzle Burst Effect')!;
+  check('WF 80: muzzle burst enabled', p80.muzzleFlash?.enabled === true);
+  near('WF 80: mode is explosion', p80.muzzleFlash?.mode, 'explosion');
+  near('WF 80: burst radius kept', p80.muzzleFlash?.burst.radius, 14);
+  near('WF 80: burst shape spin_star kept', p80.muzzleFlash?.burst.shape, 'spin_star');
+  check('WF 80: smoke enabled on muzzle burst', p80.muzzleFlash?.burst.smoke === true);
+  check('WF 80: explosionEffect remains off', !p80.explosionEffect?.enabled);
+
+  const p81 = project('WF 81 Beam Muzzle Flash')!;
+  check('WF 81: beam enabled', p81.beam?.enabled === true);
+  check('WF 81: beam preBuffer enabled', p81.beam?.preBuffer?.enabled === true);
+  check('WF 81: muzzle flash explosion enabled', p81.muzzleFlash?.enabled === true && p81.muzzleFlash.mode === 'explosion');
+  near('WF 81: muzzle trigger auto recovered', p81.muzzleFlash?.trigger, 'auto');
+  near('WF 81: forward offset kept', p81.muzzleFlash?.forward, 26);
+  check(
+    'WF 81: re-export keeps BEAM.on_discharge trigger without particle.on_fire',
+    generateLuaCode(p81).includes('on_discharge = function(w)') &&
+      generateLuaCode(p81).includes('particle.trigger(muzzle_burst, w, MUZZLE_OPTS)') &&
+      !generateLuaCode(p81).includes('particle.on_fire('),
+  );
+
+  const p82 = project('WF 82 Sequenced Beam Muzzle')!;
+  check('WF 82: beam + fireSequence enabled', p82.beam?.enabled === true && p82.fireSequence?.enabled === true);
+  check('WF 82: muzzle particles spark enabled', p82.muzzleFlash?.enabled === true && p82.muzzleFlash.mode === 'particles');
+  near('WF 82: spark art recovered', p82.muzzleFlash?.art, 'spark');
+  near('WF 82: trigger auto recovered', p82.muzzleFlash?.trigger, 'auto');
+  const lua82 = generateLuaCode(p82);
+  check(
+    'WF 82: re-export keeps SEQ.on_shot particle.trigger and omits BEAM.on_discharge trigger',
+    lua82.includes('on_shot = function(_, w) particle.trigger(MUZZLE_POOL, w, MUZZLE_OPTS) end,') &&
+      !/on_discharge\s*=.*particle\.trigger/.test(lua82) &&
+      !lua82.includes('particle.on_fire('),
+    lua82,
   );
 }
 
@@ -442,6 +496,7 @@ function fullProject(p: WeaponProject, name: string): WeaponProject {
     emitter: p.emitter,
     beam: p.beam,
     airstrike: p.airstrike,
+    muzzleFlash: p.muzzleFlash,
     fireSequence: p.fireSequence ?? DEFAULT_FIRE_SEQUENCE,
     customSounds: p.customSounds ?? DEFAULT_CUSTOM_SOUNDS,
     extraDependencies: p.extraDependencies ?? [],
@@ -2650,6 +2705,114 @@ quoted = ["a\\"b,c", "d"] # escaped quote with comma
   );
   near('flight trail start_frame = 1 round-trips', trailStartImport.project.missileSprite?.trail?.startFrame, 1);
   near('flight trail default start_frame omits and imports 0', wf57trail?.missileSprite?.trail?.startFrame, 0);
+
+  // ---- muzzle flash round-trips (particles & explosion burst) --------------
+  const muzzleSparkProject: WeaponProject = {
+    ...wf57trail!,
+    id: 'wfws.muzzle_spark_rt',
+    name: 'Muzzle Spark RT',
+    muzzleFlash: {
+      ...DEFAULT_MUZZLE_FLASH,
+      enabled: true,
+      mode: 'particles',
+      trigger: 'space',
+      art: 'spark',
+      cellW: 60,
+      cellH: 60,
+      frames: 10,
+      startFrame: 2,
+      playMode: 'loop',
+      fps: 24,
+      forward: 21,
+      side: -3,
+      lift: 4,
+      count: 14,
+      spreadDeg: 42,
+      angleOffsetDeg: 10,
+      speed: 195,
+      color: '#38bdf8',
+      colorEnd: '#a855f7',
+      depth: 'EFFECTS',
+    },
+  };
+  const muzzleSparkFiles: ModFile[] = [
+    { path: 'mod.toml', text: generateModToml(muzzleSparkProject) },
+    { path: 'weapons/muzzle_spark_rt.lua', text: generateLuaCode(muzzleSparkProject) },
+  ];
+  const muzzleSparkImp = await importBundleWeapon(
+    readWeapons(readBundles(muzzleSparkFiles), muzzleSparkFiles)[0],
+    muzzleSparkFiles,
+  );
+  const msf = muzzleSparkImp.project.muzzleFlash;
+  check(
+    'muzzle spark round-trips fields cleanly without carriedLua leakage',
+    msf?.enabled === true &&
+      msf.mode === 'particles' &&
+      msf.trigger === 'space' &&
+      msf.art === 'spark' &&
+      msf.frames === 10 &&
+      msf.startFrame === 2 &&
+      msf.playMode === 'loop' &&
+      msf.fps === 24 &&
+      msf.forward === 21 &&
+      msf.side === -3 &&
+      msf.lift === 4 &&
+      msf.count === 14 &&
+      msf.angleOffsetDeg === 10 &&
+      msf.depth === 'EFFECTS' &&
+      (muzzleSparkImp.project.carriedLua?.hooks?.length ?? 0) === 0,
+    JSON.stringify(msf),
+  );
+
+  const muzzleBoomProject: WeaponProject = {
+    ...wf57trail!,
+    id: 'wfws.muzzle_boom_rt',
+    name: 'Muzzle Boom RT',
+    explosionEffect: { ...DEFAULT_EXPLOSION_EFFECT, enabled: false },
+    muzzleFlash: {
+      ...DEFAULT_MUZZLE_FLASH,
+      enabled: true,
+      mode: 'explosion',
+      trigger: 'fire',
+      forward: 16,
+      side: 1,
+      lift: -2,
+      burst: {
+        ...DEFAULT_MUZZLE_FLASH.burst,
+        radius: 15,
+        thickness: 7,
+        shape: 'star',
+        starPoints: 6,
+        smoke: true,
+        color: '#38bdf8',
+        depth: 'EFFECTS',
+      },
+    },
+  };
+  const muzzleBoomFiles: ModFile[] = [
+    { path: 'mod.toml', text: generateModToml(muzzleBoomProject) },
+    { path: 'weapons/muzzle_boom_rt.lua', text: generateLuaCode(muzzleBoomProject) },
+  ];
+  const muzzleBoomImp = await importBundleWeapon(
+    readWeapons(readBundles(muzzleBoomFiles), muzzleBoomFiles)[0],
+    muzzleBoomFiles,
+  );
+  const mbf = muzzleBoomImp.project.muzzleFlash;
+  check(
+    'muzzle explosion burst round-trips without polluting explosionEffect',
+    mbf?.enabled === true &&
+      mbf.mode === 'explosion' &&
+      mbf.trigger === 'fire' &&
+      mbf.forward === 16 &&
+      mbf.burst.radius === 15 &&
+      mbf.burst.thickness === 7 &&
+      mbf.burst.shape === 'star' &&
+      mbf.burst.starPoints === 6 &&
+      mbf.burst.smoke === true &&
+      mbf.burst.depth === 'EFFECTS' &&
+      !muzzleBoomImp.project.explosionEffect?.enabled,
+    JSON.stringify({ mbf, exp: muzzleBoomImp.project.explosionEffect }),
+  );
 }
 
 if (failures.length > 0) {

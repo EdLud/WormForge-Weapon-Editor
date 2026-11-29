@@ -353,7 +353,7 @@ export const AirstrikeCard: React.FC<AirstrikeCardProps> = ({ project, onChange 
                   ? ' · unlocks flight builder, trails, bursts, emitters & terrain stamp'
                   : ''
               })`
-            : ' (using WA’s native strike record; configure native flyover in Strike & Bombs)'}
+            : ' (using WA’s native strike record; configure the native flyover in the strike record tab)'}
         </span>
       </div>
 

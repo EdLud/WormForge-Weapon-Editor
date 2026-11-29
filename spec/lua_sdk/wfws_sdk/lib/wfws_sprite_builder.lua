@@ -1379,7 +1379,22 @@ local function hold_fire_step(entry, w, ws, now)
   local fire = entry.fire
   local keep = entry.keep_firing
   local firing = w.state ~= nil and HOLD_FIRE_STATES[w.state] or false
-  if not firing then
+  local sf = w.shots_fired or 0
+  local stf = w.shots_to_fire or 0
+  if ws.last_shots_fired == nil or sf < ws.last_shots_fired then
+    ws.last_shots_fired = sf
+  end
+  local repeat_shot = stf > 1 and sf > ws.last_shots_fired
+  ws.last_shots_fired = sf
+  if repeat_shot and not ws.fire_override_ticks then
+    ws.fire_passive_locked = nil
+    ws.fire_start = now
+    ws.fire_phase = 0.0
+    ws.fire_hold_phase = 0.0
+    ws.fire_frame = now
+    ws.fire_last = now
+  end
+  if not firing and not repeat_shot then
     ws.fire_passive_locked = nil
   end
   if not fire and not keep then return false end
@@ -1401,7 +1416,7 @@ local function hold_fire_step(entry, w, ws, now)
     return false
   end
   if ticks <= 0 then
-    if not firing then
+    if not firing and not repeat_shot then
       ws.fire_start = nil
       return false
     end

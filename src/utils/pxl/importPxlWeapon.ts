@@ -304,6 +304,7 @@ export function importPxlWeapon(
       animate: false,
       drawHand: true,
       ...holdFireModeForSubtype(parsed.projectState.specialSubtype),
+      fireModeCustomized: true,
       handRad: 10,
       handRadLower: 0,
       handRadUpper: 0,

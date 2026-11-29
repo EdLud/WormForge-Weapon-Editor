@@ -24,27 +24,18 @@ React 19 + TypeScript + Tailwind v4 editor for **WormBench 1.0 RC3 / Lua API 5**
 
 ```text
 src/
-├─ App.tsx                         # PackProject state, activeIndex, theme, hotkeys, page shell
+├─ App.tsx                   # PackProject state, activeIndex, theme, hotkeys, shell
 ├─ components/
-│  ├─ Sidebar.tsx / PackRail.tsx   # desktop nav + mobile bar + multi-weapon bundle rail
-│  ├─ WeaponSettings.tsx           # loadout card, donor/slot/icon, defaults, WeaponOptionsPanel
-│  ├─ PackSettingsCard.tsx         # multi-weapon bundle identity, mod_icon, replaces, profile
-│  ├─ RecordEditor.tsx             # workbench tabs + section cards
-│  ├─ BeamCard.tsx / BeamPreBufferCard.tsx / BeamPreview.tsx
-│  ├─ AirstrikeCard.tsx / AirstrikePreview.tsx
-│  ├─ FireSequenceCard.tsx / MeleeCard.tsx
-│  ├─ HoldPreview.tsx              # hold builder (3-col) + 6-slot flight art builder
-│  ├─ EffectsWorkspace.tsx / EffectsCards.tsx / ExplosionPreview.tsx
-│  ├─ EmitterCard.tsx / EmitterPreview.tsx / RibbonTrailPreview.tsx
-│  ├─ TerrainStampCard.tsx / PoisonDoseField.tsx / StockSpriteInput.tsx
+│  ├─ Sidebar.tsx / PackRail.tsx   # nav + mobile bar + multi-weapon bundle rail
+│  ├─ WeaponSettings.tsx / PackSettingsCard.tsx # loadout, donor/slot, bundle identity
+│  ├─ RecordEditor.tsx / CarriedLuaPanel.tsx / LuaPreviewModal.tsx / TooltipTap.tsx
+│  ├─ BeamCard.tsx / BeamPreBufferCard.tsx / BeamPreview.tsx / Airstrike{Card,Preview}.tsx
+│  ├─ FireSequenceCard.tsx / MeleeCard.tsx / HoldPreview.tsx / TerrainStampCard.tsx
+│  ├─ EffectsWorkspace.tsx / EffectsCards.tsx / ExplosionPreview.tsx / RibbonTrailPreview.tsx
+│  ├─ EmitterCard.tsx / EmitterPreview.tsx / PoisonDoseField.tsx / StockSpriteInput.tsx
 │  ├─ PackSpriteUpload.tsx / SheetFrameWarning.tsx / BundleDependencies.tsx
-│  ├─ WepImportModal.tsx / ModBrowserModal.tsx / PxlLibraryModal.tsx / PxlPickerModal.tsx
-│  └─ CarriedLuaPanel.tsx / LuaPreviewModal.tsx / TooltipTap.tsx (ProjectileSimulation unused)
-├─ data/
-│  ├─ recordTabs.tsx / recordSchema.ts / stockWeapons.ts / stockDonors.json
-│  ├─ spriteBuilder.ts / aimClip.ts / melee.ts / beam.ts / beamAssets.ts / airstrike.ts
-│  ├─ fireSequence.ts / explosionPresets.ts / emitter.ts / poison.ts / soundPresets.ts
-│  ├─ terrainStamp.ts / luaHooks.ts / sdkModules.ts / wfwsSdk.ts / effectsSdk.ts
+│  └─ WepImportModal.tsx / ModBrowserModal.tsx / PxlLibraryModal.tsx / PxlPickerModal.tsx
+├─ data/                     # schemas, stockWeapons/Donors, SDKs, presets, luaHooks
 ├─ types/weapon.ts / pxl.ts
 └─ utils/
    ├─ wepParser.ts / luaGenerator.ts / luaCheck.ts / luaText.ts / api4Migration.ts
@@ -53,10 +44,10 @@ src/
    ├─ modLib/{scan,loadFiles,modToml,luaTable,luaStrings,mapRecord,importFeatures,importWeapon,importPack,splitModule,ownOutput,carryClosure}.ts
    └─ pxl/{readPxl,readWepManifest,readSpriteScripts,loadPxl,importPxlWeapon}.ts
 spec/lua_sdk/
-├─ wfws_sdk/                       # wfws.sdk 1.1.5: wfws_sprite_builder, wfws_trail, wfws_swing, wfws_airstrike, wfws_firing
-└─ effects_sdk/                    # effects.sdk 1.0.1: trail, px_effects, custom_explosion
-src-tauri/                         # Tauri v2 desktop app (native Save As for exports)
-tools/                             # check_*.ts, audit_*.ts, gen_test_pack.ts, lua/harness_*.py
+├─ wfws_sdk/                 # wfws.sdk 1.1.5: sprite_builder, trail, swing, airstrike, firing
+└─ effects_sdk/              # effects.sdk 1.0.1: trail, px_effects, custom_explosion
+src-tauri/                   # Tauri v2 desktop app (native Save As)
+tools/                       # check_*.ts, audit_*.ts, gen_test_pack.ts, replay_diag.ts, lua/harness_*.py
 ```
 
 ---
@@ -146,7 +137,7 @@ bun run tauri:build    # desktop installer
 ## 6. Export Contract (`packExporter.ts`, `modExporter.ts`)
 
 - One emitter `weaponBundlePart` + `emitPackFiles(pack, libraries, fetchBytes)` for both 1-weapon (`syncPackToSoleWeapon`) and N-weapon packs (`PackLibraries` args keep it runnable in Bun).
-- Bundles `wf-lib/wfws_sdk/` in every export, and `wf-lib/effects_sdk/` (with sheets copied as bytes) whenever `wf-lib/effects/` appears in generated/carried Lua.
+- Bundles `wf-lib/wfws_sdk/` and `wf-lib/effects_sdk/` on web exports; Tauri desktop EXE exports (`isDesktopBuild()`) pass `{}` so `wf-lib/` is omitted and older EXEs do not overwrite newer installed/server SDKs (while `mod.toml` keeps its `dependencies` intact).
 - `sheetDedupe.ts` deduplicates identical sheet bytes whose `[sprites."..."]` declarations (`frames`, `fps`, `play`) match, rewriting Lua quotes and manifest entries once per pack; `weps/<slug>/<file>.wep` isolates `.wep` files in multi-weapon packs.
 - `validateBundle` refuses duplicate/unnamespaced IDs, missing files, duplicate TOML sprite tables, and blocking `checkLua` errors. Tauri exports use native Save As; browsers download.
 
@@ -185,6 +176,7 @@ Python `lupa` SDK harnesses (`python tools/lua/<name>`):
 Compiler & smoke checks:
 - `& 'C:\Users\lucia\Documents\GitHub\Worm-Forge-Lua-Editor\compiler-cli\target\release\wbcheck.exe' --format pretty '<bundle>'` (WormBench-Luna CLI)
 - Playwright headless Edge smoke (`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`), plus a `dist/` serve under a fake `/repo/` subpath for relative `assetUrl()`.
+- Headless WormBench replay diagnostics: `bun run tools/replay_diag.ts <doctor|list|inspect|extract|run|compare>` (see `replay-diagnostics.md`).
 
 ---
 

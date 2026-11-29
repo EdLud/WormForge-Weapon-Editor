@@ -63,6 +63,14 @@ import {
 } from '../data/beam';
 import { SDK_MODULE_EXPORTS, SDK_MODULE_PREFIXES } from '../data/sdkModules';
 import { activeFlightTrails, mergeFlightTrailConfig } from '../data/flightTrail';
+import {
+  defaultMuzzleTriggerMsg,
+  mergeMuzzleFlashConfig,
+  muzzleFlashActive,
+  muzzleFlashUsesCustomSheet,
+  muzzleFlashUsesEffectsSdk,
+  muzzleParticleArtMeta,
+} from '../data/muzzleFlash';
 import { maskLuaCode, NOT_GENERATED_CLOSE, NOT_GENERATED_OPEN, scanBlockEnd } from './luaText';
 import { recordField } from './recordField';
 import { defaultArtFor } from './defaultArt';
@@ -977,6 +985,88 @@ export function beamSoundPath(
   return `sounds/${sanitizeModFolder(project.id)}/beam_${role}.wav`;
 }
 
+function burstParamRows(
+  e: {
+    radius: number;
+    color: string;
+    thickness: number;
+    core?: number;
+    noise: number;
+    duration: number;
+    fade: number;
+    grow: number;
+    live: number;
+    ellipseX: number;
+    ellipseY: number;
+    segments: number;
+    smoke: boolean;
+    rainbow: boolean;
+    style?: ExplosionEffectConfig['style'];
+    shape?: ExplosionEffectConfig['shape'];
+    starPoints?: number;
+    spin?: number;
+    centerGlow?: BurstGlowConfig;
+    rebuffer?: boolean;
+    rebufferAt?: number;
+    rebufferMode?: ExplosionEffectConfig['rebufferMode'];
+  },
+  pad: string,
+  defaultRebufferAt = 16,
+): string[] {
+  const { r, g, b } = hexToRgb(e.color);
+  const fxField = (name: string, value: string) => `${pad}${name} = ${value},`;
+  const rows = [
+    fxField('radius', formatNumber(Math.max(1, e.radius))),
+    `${pad}r = ${r}, g = ${g}, b = ${b},`,
+    fxField('thickness', formatNumber(Math.max(0.5, e.thickness))),
+    ...(e.core && e.core > 0
+      ? [fxField('core', formatNumber(Math.max(2.5, e.core)))]
+      : []),
+    fxField('noise', formatNumber(Math.max(0, e.noise))),
+    fxField('duration', String(Math.max(1, Math.round(e.duration)))),
+    fxField('fade', formatNumber(e.fade)),
+    fxField('grow', formatNumber(Math.max(0, e.grow))),
+    fxField('live', String(Math.max(1, Math.round(e.live)))),
+    fxField('ellipse', `{ ${formatNumber(e.ellipseX)}, ${formatNumber(e.ellipseY)} }`),
+  ];
+  if (Math.round(e.segments) > 0) {
+    rows.push(fxField('segments', String(Math.round(e.segments))));
+  }
+  rows.push(
+    e.smoke
+      ? `${pad}smoke = { count = 7, kinds = 2, r = ${r}, g = ${g}, b = ${b} },`
+      : `${pad}smoke = false,`,
+  );
+  if (e.rainbow) rows.push(`${pad}rainbow = true,`);
+  if (e.style && e.style !== 'classic') {
+    rows.push(`${pad}style = ${luaQuote(e.style)},`);
+  }
+  if (e.shape && e.shape !== 'ring') {
+    rows.push(`${pad}shape = ${luaQuote(e.shape)},`);
+    if (e.shape !== 'none') {
+      if (e.starPoints && e.starPoints !== 5) {
+        rows.push(`${pad}points = ${Math.max(3, Math.min(12, Math.round(e.starPoints)))},`);
+      }
+      if (e.shape === 'spin_star' && e.spin !== undefined && e.spin !== 0.16) {
+        rows.push(`${pad}spin = ${formatNumber(e.spin)},`);
+      }
+    }
+  }
+  const glowLua = burstGlowExpr(e.centerGlow, e.shape);
+  if (glowLua) rows.push(`${pad}glow = ${glowLua},`);
+  const rbMode = e.rebufferMode ?? (e.rebuffer ? 'px' : 'none');
+  const rbAt = Math.max(2, Math.round(e.rebufferAt ?? defaultRebufferAt));
+  const rbOn = e.rebuffer && rbMode !== 'none';
+  rows.push(
+    rbOn
+      ? `${pad}rebuffer = { at = ${rbAt}${rbMode !== 'px' ? `, mode = ${luaQuote(rbMode)}` : ''}, noise = ${formatNumber(
+          Math.max(1.8, e.noise * 1.6),
+        )}, r = ${r}, g = ${g}, b = ${b}, fade = ${rbMode === 'px' ? '-0.85' : '0.65'} },`
+      : `${pad}rebuffer = false,`,
+  );
+  return rows;
+}
+
 /**
  * Shared emitter for full `effects.sdk` bursts (`fx.burst{}` or `blast.explode{}`)
  * + optional `wa.fire.spawn{}`. Used by both native `on_explode` and beam `on_impact`.
@@ -995,61 +1085,9 @@ function emitExplosionEffectLines(opts: {
   const { e, xExpr, yExpr, ownerExpr, indent, usesExplosionSound, usesElectric, usesTazeMine, isNativeOverlay } =
     opts;
   const out: string[] = [];
-  const { r, g, b } = hexToRgb(e.color);
   const explosionPoison = e.mode === 'blast' ? clampPoisonPower(e.poisonPower) : 0;
   const fxField = (pad: string, name: string, value: string) => `${pad}${name} = ${value},`;
-  const burstRows = (pad: string): string[] => {
-    const rows = [
-      fxField(pad, 'radius', formatNumber(Math.max(1, e.radius))),
-      `${pad}r = ${r}, g = ${g}, b = ${b},`,
-      fxField(pad, 'thickness', formatNumber(Math.max(0.5, e.thickness))),
-      ...(e.core && e.core > 0
-        ? [fxField(pad, 'core', formatNumber(Math.max(2.5, e.core)))]
-        : []),
-      fxField(pad, 'noise', formatNumber(Math.max(0, e.noise))),
-      fxField(pad, 'duration', String(Math.max(1, Math.round(e.duration)))),
-      fxField(pad, 'fade', formatNumber(e.fade)),
-      fxField(pad, 'grow', formatNumber(Math.max(0, e.grow))),
-      fxField(pad, 'live', String(Math.max(1, Math.round(e.live)))),
-      fxField(pad, 'ellipse', `{ ${formatNumber(e.ellipseX)}, ${formatNumber(e.ellipseY)} }`),
-    ];
-    if (Math.round(e.segments) > 0) {
-      rows.push(fxField(pad, 'segments', String(Math.round(e.segments))));
-    }
-    rows.push(
-      e.smoke
-        ? `${pad}smoke = { count = 7, kinds = 2, r = ${r}, g = ${g}, b = ${b} },`
-        : `${pad}smoke = false,`,
-    );
-    if (e.rainbow) rows.push(`${pad}rainbow = true,`);
-    if (e.style && e.style !== 'classic') {
-      rows.push(`${pad}style = ${luaQuote(e.style)},`);
-    }
-    if (e.shape && e.shape !== 'ring') {
-      rows.push(`${pad}shape = ${luaQuote(e.shape)},`);
-      if (e.shape !== 'none') {
-        if (e.starPoints && e.starPoints !== 5) {
-          rows.push(`${pad}points = ${Math.max(3, Math.min(12, Math.round(e.starPoints)))},`);
-        }
-        if (e.shape === 'spin_star' && e.spin !== undefined && e.spin !== 0.16) {
-          rows.push(`${pad}spin = ${formatNumber(e.spin)},`);
-        }
-      }
-    }
-    const glowLua = burstGlowExpr(e.centerGlow, e.shape);
-    if (glowLua) rows.push(`${pad}glow = ${glowLua},`);
-    const rbMode = e.rebufferMode ?? (e.rebuffer ? 'px' : 'none');
-    const rbAt = Math.max(2, Math.round(e.rebufferAt ?? 16));
-    const rbOn = e.rebuffer && rbMode !== 'none';
-    rows.push(
-      rbOn
-        ? `${pad}rebuffer = { at = ${rbAt}${rbMode !== 'px' ? `, mode = ${luaQuote(rbMode)}` : ''}, noise = ${formatNumber(
-            Math.max(1.8, e.noise * 1.6),
-          )}, r = ${r}, g = ${g}, b = ${b}, fade = ${rbMode === 'px' ? '-0.85' : '0.65'} },`
-        : `${pad}rebuffer = false,`,
-    );
-    return rows;
-  };
+  const burstRows = (pad: string) => burstParamRows(e, pad, 16);
 
   if (usesElectric) {
     if (e.mode === 'blast') {
@@ -1635,6 +1673,11 @@ export function flightTrailSheetPath(
   role: FlightTrailRoleKey,
 ): string {
   return `sprites/${sanitizeModFolder(project.id)}/trail_${role}.png`;
+}
+
+/** Bundle path of the custom/puff muzzle flash particle sheet. */
+export function muzzleFlashSheetPath(project: WeaponProject): string {
+  return `sprites/${sanitizeModFolder(project.id)}/muzzle_flash.png`;
 }
 
 /**
@@ -2549,6 +2592,28 @@ export function generateLuaCode(project: WeaponProject): string {
   const usesMineEmitter = isMine && usesEmitter && emitterUsesRound;
   const usesMineTrail = isMine && usesRibbonTrail;
   const usesBeamImpactBurst = usesLegacyBeamImpactBurst;
+  const usesMuzzleFlash = muzzleFlashActive(project);
+  const muzzleCfg = usesMuzzleFlash ? mergeMuzzleFlashConfig(project.muzzleFlash) : undefined;
+  const usesMuzzleCustomSheet = muzzleFlashUsesCustomSheet(project);
+  const usesMuzzleExplosion = usesMuzzleFlash && muzzleCfg!.mode === 'explosion';
+  const usesMuzzleParticleFxSheet =
+    usesMuzzleFlash &&
+    muzzleCfg!.mode === 'particles' &&
+    muzzleParticleArtMeta(muzzleCfg!.art).needsEffectsSdk;
+  const muzzleMsg = usesMuzzleFlash
+    ? muzzleCfg!.trigger === 'auto'
+      ? defaultMuzzleTriggerMsg(project)
+      : muzzleCfg!.trigger
+    : 'fire';
+  const muzzleDirectBeam =
+    usesMuzzleFlash && usesBeam && !usesFireSeqTimed && muzzleCfg!.trigger === 'auto';
+  const muzzleDirectSeq =
+    usesMuzzleFlash && usesFireSeqTimed && muzzleCfg!.trigger === 'auto';
+  const muzzleDirectNativeSeq =
+    usesMuzzleFlash && usesFireSeqNative && !usesBeam && muzzleCfg!.trigger === 'auto';
+  const muzzleUseOnFire =
+    usesMuzzleFlash && !muzzleDirectBeam && !muzzleDirectSeq && !muzzleDirectNativeSeq;
+  const muzzleTargetName = usesMuzzleExplosion ? 'muzzle_burst' : 'MUZZLE_POOL';
   // Anything in px_effects needs the module required and installed; the trail
   // module on its own installs itself.
   const usesEffectsSdk =
@@ -2558,7 +2623,8 @@ export function generateLuaCode(project: WeaponProject): string {
     usesRibbonTrail ||
     usesAirstrikeStrafeTrail ||
     usesPlaneCrashFx ||
-    usesBeamImpactBurst;
+    usesBeamImpactBurst ||
+    usesMuzzleExplosion;
 
   if (usesHold) {
     lines.push('local holds = require("wf-lib/holds")');
@@ -2573,6 +2639,9 @@ export function generateLuaCode(project: WeaponProject): string {
   }
   if (usesFireSequence || usesBeam) {
     lines.push('local firing = require("wf-lib/wfws_firing")');
+  }
+  if (usesMuzzleFlash) {
+    lines.push('local particle = require("wf-lib/wfws_trail")');
   }
   if (usesZap) {
     // Declared here, before the stamp helpers below: `stamp_hit` is a `local
@@ -2700,7 +2769,7 @@ export function generateLuaCode(project: WeaponProject): string {
     // burst-only weapon indexes a nil `trail` at install and fails to load.
     lines.push('local trail = require("wf-lib/effects/trail")');
   }
-  if (usesEffectsSdk) {
+  if (usesEffectsSdk || usesMuzzleParticleFxSheet) {
     if (
       usesEmitter ||
       usesExplosionEffect ||
@@ -2708,11 +2777,13 @@ export function generateLuaCode(project: WeaponProject): string {
       usesRibbonTrail ||
       usesAirstrikeStrafeTrail ||
       usesPlaneCrashFx ||
-      usesBeamImpactBurst
+      usesBeamImpactBurst ||
+      usesMuzzleExplosion ||
+      usesMuzzleParticleFxSheet
     ) {
       lines.push('local fx = require("wf-lib/effects/px_effects")');
     }
-    if (needsCustomExplosionLib) {
+    if (usesEffectsSdk && needsCustomExplosionLib) {
       lines.push('local blast = require("wf-lib/effects/custom_explosion")');
     }
   }
@@ -2721,9 +2792,11 @@ export function generateLuaCode(project: WeaponProject): string {
     usesMissileSprite ||
     usesRibbonTrail ||
     usesEffectsSdk ||
+    usesMuzzleParticleFxSheet ||
     usesFireSequence ||
     usesBeam ||
-    usesAirstrike
+    usesAirstrike ||
+    usesMuzzleFlash
   ) {
     lines.push('');
   }
@@ -3271,6 +3344,91 @@ export function generateLuaCode(project: WeaponProject): string {
     // Synchronised digit-key (1..5 s) fuse sampler owned by `wfws_firing`.
     lines.push(`    firing.install_fuse(${fuseFallback})`);
   }
+  if (usesMuzzleFlash && muzzleCfg) {
+    const mf = muzzleCfg;
+    const muzzleClamp = aimClampOf(project);
+    const muzzleClampExpr = muzzleClamp
+      ? `{ lo = ${formatNumber(Math.max(0, 0.5 - muzzleClamp.down / 180))}, hi = ${formatNumber(
+          Math.min(1, 0.5 + muzzleClamp.up / 180),
+        )} }`
+      : null;
+    if (usesMuzzleExplosion) {
+      lines.push('    local function muzzle_burst(mx, my)');
+      lines.push('      fx.burst{');
+      lines.push('        x = mx, y = my,');
+      for (const row of burstParamRows(mf.burst, '        ', 5)) {
+        lines.push(row);
+      }
+      lines.push('      }');
+      lines.push('    end');
+    } else {
+      const artMeta = muzzleParticleArtMeta(mf.art);
+      const sheetExpr = usesMuzzleCustomSheet
+        ? luaQuote(muzzleFlashSheetPath(project))
+        : artMeta.isLuaExpr
+          ? artMeta.bundlePath
+          : luaQuote(artMeta.bundlePath);
+      const startRgb = hexToRgb(mf.color);
+      const hasEnd = mf.colorEnd.trim().length > 0;
+      const endRgb = hasEnd ? hexToRgb(mf.colorEnd) : startRgb;
+      lines.push('    local MUZZLE_POOL = particle.create{');
+      lines.push(`      sheet = ${sheetExpr},`);
+      lines.push(`      cell_w = ${Math.round(mf.cellW)}, cell_h = ${Math.round(mf.cellH)},`);
+      if (mf.frames > 1) {
+        lines.push(`      frames = ${Math.round(mf.frames)},`);
+        if (mf.startFrame > 0) lines.push(`      start_frame = ${Math.round(mf.startFrame)},`);
+        lines.push(`      play_mode = ${luaQuote(mf.playMode)}, fps = ${formatNumber(mf.fps)},`);
+      }
+      lines.push(`      speed = ${formatNumber(mf.speed)},`);
+      lines.push(`      life = ${Math.round(mf.lifeFrames)}, life_jitter = ${formatNumber(mf.lifeJitter)},`);
+      lines.push(
+        `      scale_start = ${formatNumber(mf.scaleStart)}, scale_end = ${formatNumber(mf.scaleEnd)},`,
+      );
+      lines.push(
+        `      alpha_start = ${formatNumber(mf.alphaStart)}, alpha_end = ${formatNumber(mf.alphaEnd)},`,
+      );
+      lines.push(
+        `      rotate = ${luaQuote(mf.rotateMode)}, spin_min = ${formatNumber(mf.spinMin)}, spin_max = ${formatNumber(mf.spinMax)},`,
+      );
+      lines.push(
+        `      gravity = ${formatNumber(mf.gravity)}, drag = ${formatNumber(mf.drag)},`,
+      );
+      lines.push(`      spread = ${formatNumber(mf.spreadDeg)}, jitter = ${formatNumber(mf.jitterPx)},`);
+      lines.push(`      r = ${startRgb.r}, g = ${startRgb.g}, b = ${startRgb.b},`);
+      if (hasEnd && !mf.rainbow) {
+        lines.push(`      r_end = ${endRgb.r}, g_end = ${endRgb.g}, b_end = ${endRgb.b},`);
+      }
+      if (mf.rainbow) lines.push('      rainbow = true,');
+      lines.push(`      blend = ${luaQuote(mf.blend)}, depth = wa.depth.${mf.depth},`);
+      lines.push(`      max_particles = ${Math.round(mf.maxParticles)},`);
+      lines.push('    }');
+    }
+    const optPairs: string[] = [
+      `forward = ${formatNumber(mf.forward)}`,
+      `side = ${formatNumber(mf.side)}`,
+      `lift = ${formatNumber(mf.lift)}`,
+    ];
+    if (!usesMuzzleExplosion) {
+      optPairs.push(`count = ${Math.round(mf.count)}`);
+      optPairs.push(`spread = ${formatNumber(mf.spreadDeg)}`);
+      if (mf.angleOffsetDeg !== 0) {
+        optPairs.push(`angle_offset = ${formatNumber(mf.angleOffsetDeg)}`);
+      }
+      optPairs.push(`speed = ${formatNumber(mf.speed)}`);
+    }
+    if (muzzleClampExpr) {
+      optPairs.push(`aim_clamp = ${muzzleClampExpr}`);
+    }
+    if (!muzzleUseOnFire) {
+      lines.push(`    local MUZZLE_OPTS = { ${optPairs.join(', ')} }`);
+    } else {
+      lines.push(
+        `    particle.on_fire(${muzzleTargetName}, { weapon = ctx.id, msg = ${luaQuote(
+          muzzleMsg,
+        )}, ${optPairs.join(', ')} })`,
+      );
+    }
+  }
   if (usesBeam && beamCfg) {
     const b = beamCfg;
     const { r, g, b: bl } = hexToRgb(b.color);
@@ -3402,10 +3560,15 @@ export function generateLuaCode(project: WeaponProject): string {
     if (!usesFireSeqTimed && usesAimLayer && (usesBufferArt || usesFiringArt) && b.bufferFrames > 0) {
       lines.push('      on_buffer = function(w, t) sb.hold_trigger(w, "buffer", t) end,');
     }
-    if (usesAimLayer && usesFiringArt) {
-      lines.push(
-        `      on_discharge = function(w) sb.hold_trigger(w, "fire", ${beamFireTicks}) end,`,
-      );
+    if ((usesAimLayer && usesFiringArt) || muzzleDirectBeam) {
+      const discParts: string[] = [];
+      if (usesAimLayer && usesFiringArt) {
+        discParts.push(`sb.hold_trigger(w, "fire", ${beamFireTicks})`);
+      }
+      if (muzzleDirectBeam) {
+        discParts.push(`particle.trigger(${muzzleTargetName}, w, MUZZLE_OPTS)`);
+      }
+      lines.push(`      on_discharge = function(w) ${discParts.join('; ')} end,`);
     }
     if (usesAimLayer && (usesFiringArt || usesBufferArt)) {
       lines.push(
@@ -3574,6 +3737,9 @@ export function generateLuaCode(project: WeaponProject): string {
 
     if (usesFireSeqNative && !usesBeam) {
       lines.push('    local PAYLOAD = {');
+      if (muzzleDirectNativeSeq) {
+        lines.push(`      on_shot = function(_, w) particle.trigger(${muzzleTargetName}, w, MUZZLE_OPTS) end,`);
+      }
       pushSharedFiringRows(lines);
       lines.push('    }');
     } else if (usesFireSeqTimed) {
@@ -3647,15 +3813,23 @@ export function generateLuaCode(project: WeaponProject): string {
           if (shotSound.priority !== 8) sParts.push(`priority = ${shotSound.priority}`);
           lines.push(`      sound = { ${sParts.join(', ')} },`);
         }
+        if (muzzleDirectSeq) {
+          lines.push(`      on_shot = function(_, w) particle.trigger(${muzzleTargetName}, w, MUZZLE_OPTS) end,`);
+        }
         lines.push('      fire_fn = function(shot_ev) firing.beam(shot_ev, BEAM) end,');
       } else {
         if (usesAimLayer && usesBufferArt) {
           lines.push('      on_buffer = function(w, t) sb.hold_trigger(w, "buffer", t) end,');
         }
-        if (usesAimLayer && usesFiringArt) {
-          lines.push(
-            `      on_shot = function(_, w) sb.hold_trigger(w, "fire", ${seqFireTicks}) end,`,
-          );
+        if ((usesAimLayer && usesFiringArt) || muzzleDirectSeq) {
+          const shotParts: string[] = [];
+          if (usesAimLayer && usesFiringArt) {
+            shotParts.push(`sb.hold_trigger(w, "fire", ${seqFireTicks})`);
+          }
+          if (muzzleDirectSeq) {
+            shotParts.push(`particle.trigger(${muzzleTargetName}, w, MUZZLE_OPTS)`);
+          }
+          lines.push(`      on_shot = function(_, w) ${shotParts.join('; ')} end,`);
         }
         pushSharedFiringRows(lines);
       }
@@ -3684,8 +3858,14 @@ export function generateLuaCode(project: WeaponProject): string {
     // what it should cover; the smoke stays on its own band behind it.
     // Either ribbon card installs the shared sampler and draw callback.
     const sdkTrail = usesRibbonTrail || emitterRibbon || usesAirstrikeStrafeTrail;
+    const muzzleOnlyBurst =
+      usesMuzzleExplosion &&
+      !usesExplosionEffect &&
+      !usesBeamExplosion &&
+      !usesBeamImpactBurst;
+    const burstDepth = muzzleOnlyBurst ? muzzleCfg!.burst.depth : 'FRONT';
     lines.push(
-      `    fx.install{ trail = ${sdkTrail ? 'true' : 'false'}, depth = { burst = wa.depth.FRONT } }`,
+      `    fx.install{ trail = ${sdkTrail ? 'true' : 'false'}, depth = { burst = wa.depth.${burstDepth} } }`,
     );
   }
   if (usesEmitter) {
@@ -3896,7 +4076,14 @@ export function generateLuaCode(project: WeaponProject): string {
     claimSdkSheet('trail.BEAM');
     claimSdkSheet('trail.GLOW');
   }
-  if (usesExplosionEffect || usesBeamExplosion || usesEmitter || usesPlaneCrashFx || usesBeamImpactBurst) {
+  if (
+    usesExplosionEffect ||
+    usesBeamExplosion ||
+    usesEmitter ||
+    usesPlaneCrashFx ||
+    usesBeamImpactBurst ||
+    usesMuzzleExplosion
+  ) {
     claimSdkSheet('trail.BEAM');
     claimSdkSheet('trail.GLOW');
     claimSdkSheet('fx.SPARK');
@@ -3923,6 +4110,26 @@ export function generateLuaCode(project: WeaponProject): string {
       expGlowShape === 'spin_star'
     ) {
       claimSdkSheet('fx.STAR');
+    }
+  }
+  if (usesMuzzleExplosion && muzzleCfg) {
+    claimEffectsStyle(muzzleCfg.burst.style);
+    const mfGlowShape = muzzleCfg.burst.centerGlow?.shape;
+    if (
+      muzzleCfg.burst.shape === 'star' ||
+      muzzleCfg.burst.shape === 'spin_star' ||
+      mfGlowShape === 'star' ||
+      mfGlowShape === 'spin_star'
+    ) {
+      claimSdkSheet('fx.STAR');
+    }
+  }
+  if (usesMuzzleFlash && !usesMuzzleExplosion && muzzleCfg) {
+    if (usesMuzzleCustomSheet) {
+      claimSdkSheet(luaQuote(muzzleFlashSheetPath(project)));
+    } else {
+      const artMeta = muzzleParticleArtMeta(muzzleCfg.art);
+      claimSdkSheet(artMeta.isLuaExpr ? artMeta.bundlePath : luaQuote(artMeta.bundlePath));
     }
   }
   if (usesEmitter) {
@@ -4001,7 +4208,7 @@ export function generateLuaCode(project: WeaponProject): string {
   // cluster sheet needs the stock id the record points at.
   const paramsParts: string[] = [];
   if (
-    (usesAimLayer || hasAirstrikeGpuSheets) &&
+    (usesAimLayer || hasAirstrikeGpuSheets || usesMuzzleCustomSheet) &&
     (usesAirstrike || (!strikeBodyArt && !strikePlaneArt && !clusterBitArt && !clusterBitHomingArt))
   ) {
     paramsParts.push('gpu_prefix = "sprites/"');
@@ -5705,6 +5912,11 @@ export function generateLuaCode(project: WeaponProject): string {
         if (munition !== undefined) {
           if (munition === 0 || munition === 'mines') {
             lines.push('        munition = "mines",');
+          } else if (munition === 1 || munition === 'worms') {
+            // 1 is the native Worm Strike munition. The engine's MUNITIONS
+            // enum names only 0 and 2 yet accepts raw numbers, so emit 1
+            // instead of a name it would refuse.
+            lines.push('        munition = 1,');
           } else if (munition === 2 || munition === 'missiles') {
             lines.push('        munition = "missiles",');
           } else {
@@ -6825,6 +7037,16 @@ export function autoDependenciesForProject(
   if (usesElectricBeam) out.push({ id: 'px.electric', reason: 'electric beam taze' });
   if (usesElectricBeamExplosion) out.push({ id: 'px.electric', reason: 'beam impact electric taze' });
   if (usesFireSequence) out.push({ id: 'wfws.sdk', reason: 'firing engine & burst' });
+  if (muzzleFlashActive(project)) {
+    out.push({ id: 'wfws.sdk', reason: 'muzzle flash particles & trigger' });
+    if (muzzleFlashUsesEffectsSdk(project)) {
+      const mf = mergeMuzzleFlashConfig(project.muzzleFlash);
+      out.push({
+        id: 'effects.sdk',
+        reason: mf.mode === 'explosion' ? 'muzzle explosion burst' : 'muzzle particle sheet',
+      });
+    }
+  }
   return out;
 }
 
@@ -7017,6 +7239,21 @@ export function weaponManifestPart(project: WeaponProject): WeaponManifestPart {
       lines.push(`frames = ${entry.trail.frames}`);
       lines.push(`fps = ${entry.trail.fps || 15}`);
       lines.push('play = "loop"');
+    }
+  }
+
+  if (muzzleFlashUsesCustomSheet(project)) {
+    const muzzlePath = muzzleFlashSheetPath(project);
+    if (!emitted.has(muzzlePath)) {
+      emitted.add(muzzlePath);
+      const mf = mergeMuzzleFlashConfig(project.muzzleFlash);
+      lines.push('');
+      lines.push(`[sprites.${luaQuote(muzzlePath)}]`);
+      if (mf.frames > 1) {
+        lines.push(`frames = ${mf.frames}`);
+        lines.push(`fps = ${mf.fps || 15}`);
+        lines.push('play = "loop"');
+      }
     }
   }
 

@@ -31,6 +31,7 @@ import {
   holdNeedsAimLayer,
   holdSheetPath,
   missileFlightSheetPath,
+  muzzleFlashSheetPath,
   flightTrailSheetPath,
   packArtPath,
   packIconBundlePath,
@@ -44,6 +45,7 @@ import {
 } from './luaGenerator';
 import { supportsTerrainStamp } from '../data/terrainStamp';
 import { activeFlightTrails } from '../data/flightTrail';
+import { muzzleFlashUsesCustomSheet } from '../data/muzzleFlash';
 import { meleeStrikes } from '../data/melee';
 import { airstrikeActive, mergeAirstrikeConfig } from '../data/airstrike';
 import { beamActive, mergeBeamConfig } from '../data/beam';
@@ -219,6 +221,13 @@ export async function weaponBundlePart(project: WeaponProject): Promise<WeaponBu
     }
   }
 
+  // Custom muzzle flash particle sheet (or default 16x16 puff). Independent of
+  // missile sprite builder so guns, beams, and melee weapons can use custom PNGs.
+  if (muzzleFlashUsesCustomSheet(project)) {
+    const blob = project.muzzleFlash?.sheetFile ?? (await createDefaultTrailSheet());
+    addSheet(muzzleFlashSheetPath(project), blob);
+  }
+
   // A roaming animal's two flying sheets (`sheep_sprites`). The engine installs
   // exactly two, so nothing is written unless both are uploaded. A builder
   // sheet owns the flying state instead, and then neither is referenced.
@@ -360,7 +369,7 @@ async function fileBytes(content: BundleFileContent): Promise<string | Uint8Arra
 }
 
 
-/** The library bundle every export ships (`wf-lib/wfws_sdk/`). */
+/** The wfws library bundle web exports ship (`wf-lib/wfws_sdk/`). */
 export interface WfwsLibraries {
   modToml: string;
   spriteBuilderLua: string;
@@ -371,7 +380,7 @@ export interface WfwsLibraries {
   sheets?: { path: string; url: string }[];
 }
 
-/** A library bundle an export ships when a weapon requires its modules. */
+/** A library bundle web exports ship when provided. */
 export interface PackLibrary {
   modToml: string;
   files: { path: string; text: string }[];
@@ -379,9 +388,9 @@ export interface PackLibrary {
   sheets: { path: string; url: string }[];
 }
 
-/** Whatever an export needs from outside: the libraries, and a way to fetch. */
+/** Whatever an export needs from outside: optional SDK libraries for web builds. */
 export interface PackLibraries {
-  wfws: WfwsLibraries;
+  wfws?: WfwsLibraries;
   effects?: PackLibrary;
   /** Self-contained beam textures shipped inside beam weapon folders (`beam.png`, `beam_glow.png`, `beam_end.png`, `beam_orb.png`). */
   beamSheets?: { coreUrl: string; glowUrl: string; endUrl?: string; orbUrl?: string };
@@ -483,33 +492,35 @@ export async function emitPackFiles(
   }
   await put(`${packFolder}/profiles/${profileName}.toml`, profileToml);
 
-  // The wfws.sdk library travels with every export, so the weapon's
-  // `dependencies = ["wfws.sdk"]` resolves locally without an online install.
-  // Library bundles live under `Mods/wf-lib/` next to `wf.sdk` and `effects.sdk`,
-  // so the folder goes there and the ZIP unpacks straight into `Mods/`.
-  await put('wf-lib/wfws_sdk/mod.toml', libraries.wfws.modToml);
-  await put('wf-lib/wfws_sdk/lib/wfws_sprite_builder.lua', libraries.wfws.spriteBuilderLua);
-  if (libraries.wfws.swingLua) {
-    await put('wf-lib/wfws_sdk/lib/wfws_swing.lua', libraries.wfws.swingLua);
-  }
-  if (libraries.wfws.airstrikeLua) {
-    await put('wf-lib/wfws_sdk/lib/wfws_airstrike.lua', libraries.wfws.airstrikeLua);
-  }
-  if (libraries.wfws.firingLua) {
-    await put('wf-lib/wfws_sdk/lib/wfws_firing.lua', libraries.wfws.firingLua);
-  }
-  if (libraries.wfws.trailLua) {
-    await put('wf-lib/wfws_sdk/lib/wfws_trail.lua', libraries.wfws.trailLua);
-  }
-  if (libraries.wfws.sheets) {
-    for (const sheet of libraries.wfws.sheets) {
-      const bytes = await fetchBytes(sheet.url);
-      if (bytes) await put(sheet.path, bytes);
+  // Web exports include `wf-lib/wfws_sdk/` and `wf-lib/effects_sdk/` so
+  // browser downloads unpack straight into `Mods/`. Desktop EXE builds pass
+  // `{}` so older local executables do not overwrite newer server or installed
+  // SDKs; the weapon bundle's `mod.toml` still declares its dependencies.
+  const wfws = libraries.wfws;
+  if (wfws) {
+    await put('wf-lib/wfws_sdk/mod.toml', wfws.modToml);
+    await put('wf-lib/wfws_sdk/lib/wfws_sprite_builder.lua', wfws.spriteBuilderLua);
+    if (wfws.swingLua) {
+      await put('wf-lib/wfws_sdk/lib/wfws_swing.lua', wfws.swingLua);
+    }
+    if (wfws.airstrikeLua) {
+      await put('wf-lib/wfws_sdk/lib/wfws_airstrike.lua', wfws.airstrikeLua);
+    }
+    if (wfws.firingLua) {
+      await put('wf-lib/wfws_sdk/lib/wfws_firing.lua', wfws.firingLua);
+    }
+    if (wfws.trailLua) {
+      await put('wf-lib/wfws_sdk/lib/wfws_trail.lua', wfws.trailLua);
+    }
+    if (wfws.sheets) {
+      for (const sheet of wfws.sheets) {
+        const bytes = await fetchBytes(sheet.url);
+        if (bytes) await put(sheet.path, bytes);
+      }
     }
   }
 
-  // The effects SDK always travels with every export alongside `wfws.sdk`, so
-  // unpackers receive both `wf-lib/wfws_sdk/` and `wf-lib/effects_sdk/`.
+  // Web exports also include `wf-lib/effects_sdk/` alongside `wfws_sdk`.
   const effects = libraries.effects;
   if (effects) {
     await put('wf-lib/effects_sdk/mod.toml', effects.modToml);

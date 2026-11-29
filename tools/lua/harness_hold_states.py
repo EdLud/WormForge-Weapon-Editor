@@ -685,6 +685,72 @@ check(
     f"fire_hands={len(zh_fire_hands)}, width={zh_fire_w:.2f}",
 )
 
+# 15 & 16. Native repeat-fire bursts restart the firing strip on each shots_fired step,
+# while single-shot shots_to_fire=1 transitions (beam release guard) do not.
+sb.hold(
+    build_ctx("w.repuzi"),
+    lua.table_from(
+        {
+            "weapon": "w.repuzi",
+            "sheet": "hold_repuzi.png",
+            "silent_sheet": "silent.png",
+            "frames": 1,
+            "hand": "hand.png",
+            "hand_radius": 0.01,
+            "draw_hand": False,
+            "keep_firing": True,
+            "fire": lua.table_from(
+                {
+                    "sheet": "fire_repuzi.png",
+                    "frames": 4,
+                    "anim_speed": 2.0,
+                    "ticks": 2,
+                    "hide_main": True,
+                }
+            ),
+        }
+    ),
+)
+w_rep = register_worm(make_worm_data(6, "w.repuzi", aim=0.5, state="ready"))
+w_rep["shots_fired"] = 0
+w_rep["shots_to_fire"] = 10
+step(1)
+w_rep["state"] = "firing"
+w_rep["shots_fired"] = 1
+step(1)
+fire_q1 = [q["frame"] for q in QUADS if q["sprite"] == "fire_repuzi.png"]
+# Expire ticks=2 (frame+2) while still stuck in WA firing state: fire strip stops.
+step(2)
+fire_q_expired = [q["frame"] for q in QUADS if q["sprite"] == "fire_repuzi.png"]
+# Next native bullet (shots_fired=2) restarts the strip cleanly despite continuous state="firing"!
+w_rep["shots_fired"] = 2
+step(1)
+fire_q2 = [q["frame"] for q in QUADS if q["sprite"] == "fire_repuzi.png"]
+check(
+    "15: native repeat-fire restarts firing strip on shots_fired increment during continuous firing state",
+    len(fire_q1) == 1 and fire_q1[0] == 0
+    and len(fire_q_expired) == 0
+    and len(fire_q2) == 1 and fire_q2[0] == 0,
+    f"q1={fire_q1}, expired={fire_q_expired}, q2={fire_q2}",
+)
+
+# 16. Sustained single-shot weapon (shots_to_fire=1) incrementing shots_fired=1 after expiry stays locked.
+w_single = register_worm(make_worm_data(7, "w.repuzi", aim=0.5, state="ready"))
+w_single["shots_fired"] = 0
+w_single["shots_to_fire"] = 1
+step(1)
+w_single["state"] = "firing"
+step(1)
+step(2)  # expired ticks=2 -> fire_passive_locked
+w_single["shots_fired"] = 1
+step(1)
+fire_single_after = [q["frame"] for q in QUADS if q["sprite"] == "fire_repuzi.png"]
+check(
+    "16: single-shot (shots_to_fire=1) shots_fired increment does not re-trigger firing strip",
+    len(fire_single_after) == 0,
+    f"after={fire_single_after}",
+)
+
 print()
 if failures:
     print(f"FAILED ({len(failures)}):")

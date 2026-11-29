@@ -18,6 +18,7 @@ import type {
   BurstGlowConfig,
   BurstGlowShape,
   BurstShape,
+  HoldConfig,
   RebufferMode,
   WeaponProject,
 } from '../types/weapon';
@@ -572,6 +573,32 @@ export function supportsBeam(project: WeaponProject): boolean {
 
 export function beamActive(project: WeaponProject): boolean {
   return project.fireType === 'beam' && project.beam?.enabled !== false;
+}
+
+/**
+ * Whether Sprite Builder's fire-mode flags (`thrown`, `putAway`,
+ * `keepWhileFiring`) are still at the initial default and untouched by the
+ * author or an imported hold.
+ */
+export function isHoldFireModeUnmodified(hold: HoldConfig | undefined): boolean {
+  if (!hold) return true;
+  if (hold.fireModeCustomized) return false;
+  return hold.thrown === true && !hold.keepWhileFiring && !hold.putAway;
+}
+
+/**
+ * Default Sprite Builder fire-mode flags when enabling Beam (if unmodified):
+ * Launchable (`thrown = false`), `keepWhileFiring = true`, and `putAway = true`,
+ * since beam firing relies on the held/firing sprite remaining active.
+ */
+export function applyBeamHoldDefaults(hold: HoldConfig): HoldConfig {
+  if (!isHoldFireModeUnmodified(hold)) return hold;
+  return {
+    ...hold,
+    thrown: false,
+    keepWhileFiring: true,
+    putAway: true,
+  };
 }
 
 export function beamUsesElectricTaze(project: WeaponProject): boolean {

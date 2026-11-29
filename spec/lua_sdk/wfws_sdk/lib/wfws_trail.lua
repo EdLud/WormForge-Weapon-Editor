@@ -20,6 +20,16 @@ local POOL_COUNT = 0
 local LAST_STEP = -1
 local STEP_HOOKED = false
 local DRAW_HOOKED = false
+local FIRE_HOOKED = false
+local RELEASE_HOOKED = false
+local FIRE_LISTENERS = {}
+local FIRE_COUNT = 0
+local FIRE_MSG_COUNT = 0
+local SPACE_COUNT = 0
+local SPACE_HELD = false
+local LAST_POLL = -1
+local WARNED_NO_FIRE_MSG = false
+local WARNED_NO_RELEASE_MSG = false
 local U32 = 4294967296.0
 
 local function frame_now()
@@ -183,11 +193,195 @@ local function draw_all()
   end
 end
 
+local function clamp_aim(aim, clamp_cfg)
+  local a = num(aim, 0.5)
+  if type(clamp_cfg) ~= "table" then return a end
+  local lo = clamp_cfg.lo
+  local hi = clamp_cfg.hi
+  if lo == nil and clamp_cfg.down ~= nil then
+    lo = 0.5 - clamp(num(clamp_cfg.down, 60), 0, 90) / 180.0
+  end
+  if hi == nil and clamp_cfg.up ~= nil then
+    hi = 0.5 + clamp(num(clamp_cfg.up, 60), 0, 90) / 180.0
+  end
+  if lo ~= nil and a < lo then a = lo end
+  if hi ~= nil and a > hi then a = hi end
+  return a
+end
+
+--- Compute barrel muzzle position and outward aim angle (degrees) from a worm.
+--- Mirrors `emitter_muzzle` and `worm_hold.rs`: `forward` extends along the
+--- barrel, positive `side` sits above the barrel on both facings, and `lift`
+--- shifts in world Y.
+function M.muzzle(worm, forward, side, lift, aim_clamp)
+  if type(forward) == "table" then
+    local o = forward
+    forward, side, lift, aim_clamp = o.forward, o.side, o.lift, o.aim_clamp
+  end
+  local fwd = num(forward, 0)
+  local sd = num(side, 0)
+  local lf = num(lift, 0)
+  local aim = clamp_aim(worm and worm.aim, aim_clamp)
+  local facing = (worm and worm.facing or 1) < 0 and -1 or 1
+  local a = aim * math.pi
+  local s, c = wa.math.sin(a), wa.math.cos(a)
+  local x = (worm and worm.x or 0) + facing * s * fwd + facing * c * sd
+  local y = (worm and worm.y or 0) + c * fwd - s * sd + lf
+  local deg = math.deg(wa.math.atan(c, facing * s))
+  return x, y, deg, facing
+end
+
+local function write_particle(pool, sx, sy, pvx, pvy, rot, r2, r3)
+  local i
+  if pool.n < pool.cap then
+    pool.n = pool.n + 1
+    i = pool.n
+  else
+    pool.cursor = (pool.cursor % pool.cap) + 1
+    i = pool.cursor
+  end
+  local spin = math.rad(pool.spin_min + (pool.spin_max - pool.spin_min) * r3)
+  local life = math.floor(pool.life * (1 + ((r2 * 2) - 1) * pool.life_jitter) + 0.5)
+  if life < 2 then life = 2 end
+  if life > 180 then life = 180 end
+
+  pool.px[i] = sx
+  pool.py[i] = sy
+  pool.pvx[i] = pvx
+  pool.pvy[i] = pvy
+  pool.page[i] = 0
+  pool.plife[i] = life
+  pool.prot[i] = rot
+  pool.pspin[i] = spin
+  local usable = math.max(1, pool.frames - (pool.start_frame or 0))
+  pool.pframe0[i] = usable > 1 and wa.random(0, usable - 1) or 0
+end
+
+--- Trigger a muzzle FX target (particle pool or callback `fn(mx, my, deg, worm, facing)`).
+function M.trigger(target, worm, opts)
+  opts = type(opts) == "table" and opts or {}
+  local mx, my, dir_deg, facing = M.muzzle(worm, opts)
+  local out_deg = dir_deg + num(opts.angle_offset, 0) * facing
+  if type(target) == "function" then
+    target(mx, my, out_deg, worm, facing)
+    return 1
+  elseif type(target) == "table" then
+    return M.burst(target, num(opts.count, 10), mx, my, out_deg, facing, opts.spread, opts.speed)
+  end
+  return 0
+end
+
+local function active_turn_worm(worm_arg)
+  if worm_arg ~= nil then
+    if worm_arg.turn and (worm_arg.hp == nil or worm_arg.hp > 0) then
+      return worm_arg
+    end
+    return nil
+  end
+  if wa.worms and wa.worms.all then
+    local worms = wa.worms.all()
+    for i = 1, #worms do
+      local w = worms[i]
+      if w.turn and (w.hp == nil or w.hp > 0) then return w end
+    end
+  end
+  return nil
+end
+
+local function dispatch_fire(kind, worm_arg)
+  if FIRE_COUNT <= 0 then return end
+  local worm = active_turn_worm(worm_arg)
+  if not worm then return end
+  local now = frame_now()
+  local weapon = worm.weapon
+  for i = 1, FIRE_COUNT do
+    local L = FIRE_LISTENERS[i]
+    if L and L.active and L.msg == kind then
+      if (not L.weapons or (weapon ~= nil and L.weapons[weapon])) and L.last_frame ~= now then
+        if kind == "fire" then
+          L.fire_msg_frame = now
+          L.fire_msg_worm = worm.id
+          L.burst_worm = worm.id
+          L.burst_weapon = weapon
+          L.burst_sf = 0
+        end
+        L.last_frame = now
+        M.trigger(L.target, worm, L)
+      end
+    end
+  end
+end
+
+-- Track WA's native repeat-fire counter (`worm.shots_fired` vs `shots_to_fire`) so
+-- vanilla multi-bullet guns (`uzi`, `minigun`, `handgun`, `flame_thrower`) spawn muzzle
+-- FX on every round without attaching `on_fire` (which would eat native WA bullets).
+local function poll_native_repeat_fire(now)
+  if FIRE_MSG_COUNT <= 0 then return end
+  local worm = active_turn_worm(nil)
+  if not worm then return end
+  local wid = worm.id
+  local wep = worm.weapon
+  local sf = worm.shots_fired or 0
+  local stf = worm.shots_to_fire or 0
+  for i = 1, FIRE_COUNT do
+    local L = FIRE_LISTENERS[i]
+    if L and L.active and L.msg == "fire" and L.repeat_burst then
+      if not L.weapons or (wep ~= nil and L.weapons[wep]) then
+        if L.burst_worm ~= wid or L.burst_weapon ~= wep then
+          L.burst_worm = wid
+          L.burst_weapon = wep
+          L.burst_sf = sf
+          L.fire_msg_frame = nil
+          L.fire_msg_worm = nil
+        else
+          local prev_sf = L.burst_sf or 0
+          if sf < prev_sf then
+            L.burst_sf = sf
+            L.fire_msg_frame = nil
+          elseif sf > prev_sf then
+            L.burst_sf = sf
+            if stf > 1 then
+              local skip_first = sf == 1 and L.fire_msg_frame ~= nil and L.fire_msg_worm == wid
+                and (now - L.fire_msg_frame) <= 20
+              if skip_first then
+                L.fire_msg_frame = nil
+              elseif L.last_frame ~= now then
+                L.last_frame = now
+                M.trigger(L.target, worm, L)
+              end
+            end
+          end
+        end
+      elseif L.burst_worm == wid then
+        L.burst_sf = 0
+        L.burst_weapon = nil
+        L.fire_msg_frame = nil
+        L.fire_msg_worm = nil
+      end
+    end
+  end
+end
+
 local function ensure_hooks()
   if not STEP_HOOKED then
     STEP_HOOKED = true
     wa.on.worm_message(function()
-      step_all(frame_now())
+      local now = frame_now()
+      step_all(now)
+      if now > LAST_POLL then
+        LAST_POLL = now
+        if SPACE_COUNT > 0 and wa.world and wa.world.keys then
+          local keys = wa.world.keys()
+          local space = keys and keys.space and true or false
+          if space and not SPACE_HELD then
+            dispatch_fire("space", nil)
+          end
+          SPACE_HELD = space
+        end
+        if FIRE_MSG_COUNT > 0 then
+          poll_native_repeat_fire(now)
+        end
+      end
     end, { msgs = { wa.msg.FRAME_FINISH } })
   end
   if not DRAW_HOOKED and wa.draw and wa.draw.brush then
@@ -197,14 +391,6 @@ local function ensure_hooks()
 end
 
 local function spawn(pool, id, x, y, vx, vy, drawn_deg, facing)
-  local i
-  if pool.n < pool.cap then
-    pool.n = pool.n + 1
-    i = pool.n
-  else
-    pool.cursor = (pool.cursor % pool.cap) + 1
-    i = pool.cursor
-  end
   local r = rand()
   local r2 = rand()
   local r3 = rand()
@@ -243,25 +429,11 @@ local function spawn(pool, id, x, y, vx, vy, drawn_deg, facing)
     rot = rand() * math.pi * 2
   elseif rotate == "align" then
     rot = ang
-  elseif rotate == "missile" then
+  elseif rotate == "missile" or rotate == "direction" then
     rot = heading
   end
 
-  local spin = math.rad(pool.spin_min + (pool.spin_max - pool.spin_min) * r3)
-  local life = math.floor(pool.life * (1 + ((r2 * 2) - 1) * pool.life_jitter) + 0.5)
-  if life < 2 then life = 2 end
-  if life > 180 then life = 180 end
-
-  pool.px[i] = sx
-  pool.py[i] = sy
-  pool.pvx[i] = pvx
-  pool.pvy[i] = pvy
-  pool.page[i] = 0
-  pool.plife[i] = life
-  pool.prot[i] = rot
-  pool.pspin[i] = spin
-  local usable = math.max(1, pool.frames - (pool.start_frame or 0))
-  pool.pframe0[i] = usable > 1 and wa.random(0, usable - 1) or 0
+  write_particle(pool, sx, sy, pvx, pvy, rot, r2, r3)
 end
 
 --- Build one role's pool. Must run inside install(), where wa.draw.brush knows
@@ -285,7 +457,7 @@ function M.create(spec)
     power = clamp(num(spec.power, 25), 0, 100),
     speed = clamp(num(spec.speed, 120), 0, 500),
     bubbles = clamp(num(spec.bubbles, 0), 0, 16),
-    life = math.floor(clamp(num(spec.life, 24), 4, 180) + 0.5),
+    life = math.floor(clamp(num(spec.life, 24), 2, 180) + 0.5),
     life_jitter = clamp(num(spec.life_jitter, 0.2), 0, 0.8),
     scale_start = clamp(num(spec.scale_start, 1), 0.1, 6),
     scale_end = clamp(num(spec.scale_end, 0.15), 0, 6),
@@ -381,6 +553,156 @@ function M.emit(pool, id, x, y, vx, vy, drawn_deg, facing, now)
   end
 end
 
+--- Spawn one directional particle burst immediately along `dir_deg`.
+--- Returns the number of particles spawned.
+function M.burst(pool, count, x, y, dir_deg, facing, spread_deg, speed_override)
+  if not pool or type(pool.px) ~= "table" then return 0 end
+  step_all(frame_now())
+  local n = math.floor(clamp(num(count, 10), 0, pool.cap) + 0.5)
+  if n <= 0 then return 0 end
+  local dir_rad = math.rad(num(dir_deg, 0))
+  local spread_rad = math.rad(clamp(num(spread_deg, pool.spread), 0, 360))
+  local spd = clamp(num(speed_override, pool.speed), 0, 500)
+  local face = (facing or 1) < 0 and -1 or 1
+  local off_x, off_y = pool.off_x or 0, pool.off_y or 0
+  if face < 0 then off_x = -off_x end
+  local dc, ds = wa.math.cos(dir_rad), wa.math.sin(dir_rad)
+  local base_x = num(x, 0) + off_x * dc - off_y * ds
+  local base_y = num(y, 0) + off_x * ds + off_y * dc
+  local jitter = pool.jitter or 0
+  local rotate = pool.rotate
+  for _ = 1, n do
+    local r = rand()
+    local r2 = rand()
+    local r3 = rand()
+    local sx, sy = base_x, base_y
+    if jitter > 0 then
+      local ja = r2 * math.pi * 2
+      local jr = r3 * jitter
+      sx = sx + wa.math.cos(ja) * jr
+      sy = sy + wa.math.sin(ja) * jr
+    end
+    local ang = dir_rad + (r - 0.5) * spread_rad
+    local mag = (spd / 100.0) * (0.7 + 0.6 * r2)
+    local pvx = wa.math.cos(ang) * mag
+    local pvy = wa.math.sin(ang) * mag
+    local rot = 0
+    if rotate == "random" then
+      rot = rand() * math.pi * 2
+    elseif rotate == "align" then
+      rot = ang
+    elseif rotate == "direction" or rotate == "missile" then
+      rot = dir_rad
+    end
+    write_particle(pool, sx, sy, pvx, pvy, rot, r2, r3)
+  end
+  return n
+end
+
+local function ensure_fire_hook(kind)
+  ensure_hooks()
+  if kind == "fire" then
+    if FIRE_HOOKED then return end
+    local msg = wa.msg and wa.msg.FIRE_WEAPON
+    if msg == nil then
+      if not WARNED_NO_FIRE_MSG and wa.log then
+        WARNED_NO_FIRE_MSG = true
+        wa.log("wfws_trail.on_fire: wa.msg.FIRE_WEAPON is unavailable")
+      end
+      return
+    end
+    FIRE_HOOKED = true
+    wa.on.worm_message(function(worm)
+      dispatch_fire("fire", worm)
+    end, { msgs = { msg } })
+  elseif kind == "release" then
+    if RELEASE_HOOKED then return end
+    local msg = wa.msg and (wa.msg.WEAPON_RELEASED or wa.msg.RELEASE_WEAPON)
+    if msg == nil then
+      if not WARNED_NO_RELEASE_MSG and wa.log then
+        WARNED_NO_RELEASE_MSG = true
+        wa.log("wfws_trail.on_fire: wa.msg.WEAPON_RELEASED is unavailable")
+      end
+      return
+    end
+    RELEASE_HOOKED = true
+    wa.on.worm_message(function(worm)
+      dispatch_fire("release", worm)
+    end, { msgs = { msg } })
+  end
+end
+
+--- Register a passive fire listener for a particle pool or a callback function.
+function M.on_fire(target, opts)
+  if (type(target) ~= "table" and type(target) ~= "function") or type(opts) ~= "table" then
+    return nil
+  end
+  local kind = opts.msg or "fire"
+  if kind ~= "fire" and kind ~= "release" and kind ~= "space" then kind = "fire" end
+  local weapons = nil
+  if type(opts.weapon) == "string" then
+    weapons = { [opts.weapon] = true }
+  elseif type(opts.weapon) == "table" then
+    weapons = {}
+    for i = 1, #opts.weapon do
+      local id = opts.weapon[i]
+      if type(id) == "string" then weapons[id] = true end
+    end
+  end
+  local listener = {
+    active = true,
+    target = target,
+    msg = kind,
+    repeat_burst = opts.repeat_burst ~= false,
+    weapons = weapons,
+    count = num(opts.count, 10),
+    forward = num(opts.forward, 0),
+    side = num(opts.side, 0),
+    lift = num(opts.lift, 0),
+    spread = opts.spread,
+    speed = opts.speed,
+    angle_offset = num(opts.angle_offset, 0),
+    aim_clamp = opts.aim_clamp,
+    last_frame = -1,
+    burst_worm = nil,
+    burst_weapon = nil,
+    burst_sf = 0,
+    fire_msg_frame = nil,
+    fire_msg_worm = nil,
+  }
+  FIRE_COUNT = FIRE_COUNT + 1
+  FIRE_LISTENERS[FIRE_COUNT] = listener
+  if kind == "space" then
+    SPACE_COUNT = SPACE_COUNT + 1
+    ensure_hooks()
+  else
+    FIRE_MSG_COUNT = FIRE_MSG_COUNT + (kind == "fire" and 1 or 0)
+    ensure_fire_hook(kind)
+  end
+  return listener
+end
+
+function M.off_fire(handle)
+  if type(handle) ~= "table" or not handle.active then return false end
+  handle.active = false
+  if handle.msg == "space" and SPACE_COUNT > 0 then
+    SPACE_COUNT = SPACE_COUNT - 1
+  elseif handle.msg == "fire" and FIRE_MSG_COUNT > 0 then
+    FIRE_MSG_COUNT = FIRE_MSG_COUNT - 1
+  end
+  local w = 0
+  for i = 1, FIRE_COUNT do
+    local L = FIRE_LISTENERS[i]
+    if L and L.active then
+      w = w + 1
+      FIRE_LISTENERS[w] = L
+    end
+  end
+  for i = w + 1, FIRE_COUNT do FIRE_LISTENERS[i] = nil end
+  FIRE_COUNT = w
+  return true
+end
+
 --- Drop a missile's fractional accumulator. The particles it already made
 --- stay alive and keep fading.
 function M.forget(pool, id)
@@ -399,11 +721,17 @@ function M.forget_all(id)
   end
 end
 
---- Clear every pool. Harnesses call this between cases.
+--- Clear every pool and listener. Harnesses call this between cases.
 function M.reset()
   POOLS = {}
   POOL_COUNT = 0
   LAST_STEP = -1
+  FIRE_LISTENERS = {}
+  FIRE_COUNT = 0
+  FIRE_MSG_COUNT = 0
+  SPACE_COUNT = 0
+  SPACE_HELD = false
+  LAST_POLL = -1
 end
 
 --- Advance from a harness that only calls missile_frame callbacks.

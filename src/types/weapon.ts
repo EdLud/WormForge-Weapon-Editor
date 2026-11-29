@@ -198,6 +198,11 @@ export interface HoldConfig {
   keepWhileFiring: boolean;
   thrown: boolean;
   putAway: boolean;
+  /**
+   * True once the user or an imported hold explicitly sets Launchable/Throwable,
+   * Animate Put-Away, or Keep While Firing, so switching to Beam keeps it.
+   */
+  fireModeCustomized?: boolean;
   handRad: number;
   handRadLower: number;
   handRadUpper: number;
@@ -1102,6 +1107,104 @@ export type FlightTrailPlayMode = 'lifetime' | 'loop' | 'pingpong' | 'random';
 export type FlightTrailRotateMode = 'none' | 'random' | 'align' | 'missile';
 export type FlightTrailDepth = 'BEHIND' | 'EFFECTS' | 'FRONT';
 
+export type MuzzleFlashMode = 'particles' | 'explosion';
+export type MuzzleFlashTrigger = 'auto' | 'fire' | 'release' | 'space';
+export type MuzzleParticleRotateMode = 'random' | 'align' | 'direction' | 'none';
+export type MuzzleParticleArtId =
+  | 'puff'
+  | 'orb'
+  | 'orb_soft'
+  | 'orb_plasma'
+  | 'spark'
+  | 'star'
+  | 'glow'
+  | 'cloud'
+  | 'custom';
+
+/** Visual-only `effects.sdk` `fx.burst` configuration for muzzle blasts. */
+export interface MuzzleBurstConfig {
+  preset: string;
+  radius: number;
+  color: string;
+  rainbow: boolean;
+  thickness: number;
+  core: number;
+  noise: number;
+  duration: number;
+  fade: number;
+  grow: number;
+  live: number;
+  segments: number;
+  ellipseX: number;
+  ellipseY: number;
+  rebuffer: boolean;
+  rebufferAt?: number;
+  rebufferMode?: RebufferMode;
+  style?: BeamArtStyle;
+  shape?: BurstShape;
+  starPoints?: number;
+  spin?: number;
+  centerGlow?: BurstGlowConfig;
+  smoke: boolean;
+  depth: FlightTrailDepth;
+}
+
+/**
+ * Spacebar / firing muzzle FX spawned at the worm's barrel tip: either
+ * directional particle bursts (`wfws_trail`) or an `effects.sdk` `fx.burst`.
+ */
+export interface MuzzleFlashConfig {
+  enabled: boolean;
+  mode: MuzzleFlashMode;
+  trigger: MuzzleFlashTrigger;
+  /** Gun-tip placement relative to the worm centre (shared across both modes). */
+  forward: number;
+  side: number;
+  lift: number;
+  /** Preview-only crosshair reticle toggle (never emitted). */
+  showReticle?: boolean;
+
+  /** Mode 1: Custom particles (`wfws_trail`). */
+  preset: 'spark' | 'smoke' | 'mini_boom' | 'plasma' | 'custom';
+  art: MuzzleParticleArtId;
+  sheetFile?: File;
+  sheetPreview?: string;
+  sheetPath?: string;
+  sheetWidth?: number;
+  sheetHeight?: number;
+  cellW: number;
+  cellH: number;
+  frames: number;
+  startFrame: number;
+  playMode: FlightTrailPlayMode;
+  fps: number;
+  count: number;
+  spreadDeg: number;
+  angleOffsetDeg: number;
+  jitterPx: number;
+  speed: number;
+  lifeFrames: number;
+  lifeJitter: number;
+  scaleStart: number;
+  scaleEnd: number;
+  alphaStart: number;
+  alphaEnd: number;
+  gravity: number;
+  drag: number;
+  rotateMode: MuzzleParticleRotateMode;
+  spinMin: number;
+  spinMax: number;
+  color: string;
+  colorEnd: string;
+  rainbow: boolean;
+  blend: 'alpha' | 'add';
+  depth: FlightTrailDepth;
+  maxParticles: number;
+
+  /** Mode 2: `effects.sdk` visual explosion burst (`fx.burst`). */
+  burst: MuzzleBurstConfig;
+}
+
 /**
  * A custom particle trail drawn with `wa.draw.brush`. One list of knobs shared
  * by every role: the primary round, cluster bits, and each behaviour state.
@@ -1886,6 +1989,8 @@ export interface WeaponProject {
   /** Extra library bundles (`effects.sdk`, …) the exported mod.toml depends on. */
   extraDependencies: string[];
   hold: HoldConfig;
+  /** Spacebar / firing muzzle FX spawned at the gun tip (particles or `fx.burst`). */
+  muzzleFlash?: MuzzleFlashConfig;
   /** Direct worm pose sheet overrides (`worm_sprites`), exclusive with `hold.enabled`. */
   wormSprites?: WormSpritesConfig;
   /** Uploaded PNG/GIF art for the record fields that accept pack paths. */

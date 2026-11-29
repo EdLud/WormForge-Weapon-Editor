@@ -2062,6 +2062,33 @@ check(
     f"core={len(pb_core_14v)}, glow={len(pb_glow_14v)}, orb={len(pb_orb_14v)}, max_x={max_x_14v}",
 )
 
+# ---- Case 14w: firing.sequence + fire_fn + burst_size > 1 fires on_shot once per volley ----
+py_reset()
+sh14w = lua.eval('_make_worm(127, 100, 100, 0.5, 1, "test.seq_pellets")')
+BODIES.append(sh14w)
+on_shot_calls_14w = []
+fire_fn_calls_14w = []
+lua.globals()["_on_shot_14w"] = lambda idx, w: on_shot_calls_14w.append(int(idx))
+lua.globals()["_fire_fn_14w"] = lambda idx, p: fire_fn_calls_14w.append((int(idx), int(p)))
+seq_14w = to_lua({
+    "weapon": "test.seq_pellets",
+    "count": 2,
+    "interval_ms": 40,
+    "burst_size": 3,
+    "spread_deg": 12,
+})
+seq_14w["on_shot"] = lua.eval("function(idx, w) _on_shot_14w(idx, w) end")
+seq_14w["fire_fn"] = lua.eval("function(ev, idx, p) _fire_fn_14w(idx, p) end")
+firing.sequence(to_lua({"x": 100, "y": 100, "vx": 1, "vy": 0, "worm": sh14w, "weapon": "test.seq_pellets"}), seq_14w)
+for _ in range(4):
+    step_tick()
+check(
+    "case 14w: firing.sequence with fire_fn + burst_size=3 fires on_shot once per volley (not per pellet)",
+    on_shot_calls_14w == [1, 2]
+    and fire_fn_calls_14w == [(1, 1), (1, 2), (1, 3), (2, 1), (2, 2), (2, 3)],
+    f"on_shot={on_shot_calls_14w}, fire_fn={fire_fn_calls_14w}",
+)
+
 print()
 if failures:
     print(f"FAILED ({len(failures)}):")

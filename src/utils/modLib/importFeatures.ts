@@ -62,6 +62,11 @@ import type {
   GlowShape,
   HoldConfig,
   MissileSpriteConfig,
+  MuzzleBurstConfig,
+  MuzzleFlashConfig,
+  MuzzleFlashTrigger,
+  MuzzleParticleArtId,
+  MuzzleParticleRotateMode,
   PackArtAsset,
   PackArtSlot,
   RebufferMode,
@@ -100,6 +105,13 @@ import {
   WORM_SPRITE_POSE_ORDER,
 } from '../../data/spriteBuilder';
 import { DEFAULT_EXPLOSION_EFFECT, EXPLOSION_PRESETS } from '../../data/explosionPresets';
+import {
+  DEFAULT_MUZZLE_BURST,
+  DEFAULT_MUZZLE_FLASH,
+  mergeMuzzleBurstConfig,
+  mergeMuzzleFlashConfig,
+  muzzleArtByPath,
+} from '../../data/muzzleFlash';
 import { clampPoisonPower } from '../../data/poison';
 import { DEFAULT_EMITTER } from '../../data/emitter';
 import { DEFAULT_FIRE_SEQUENCE, DEFAULT_FIRE_SEQUENCE_HOMING } from '../../data/fireSequence';
@@ -701,6 +713,7 @@ function readHold(
     keepWhileFiring: bool(table.keep_while_firing) ?? false,
     thrown: bool(table.thrown) ?? false,
     putAway: bool(table.put_away) ?? false,
+    fireModeCustomized: true,
     // `offset = { x, y }` (sheet pixels) is what put the hold on the aiming
     // manager's quad layer; without it the re-export would silently go back to
     // the engine's centred draw.
@@ -2151,7 +2164,23 @@ export async function readBundleFeatures(args: {
     !!beamBurstTbl &&
     num(beamBurstTbl.thickness) === undefined &&
     num(beamBurstTbl.duration) === undefined;
-  const burstCall = isBeamImpactBurstOnly ? undefined : readCallTable(moduleText, 'fx.burst');
+  const muzzleBurstMatch = /\blocal\s+function\s+muzzle_burst\s*\([^)]*\)/.exec(
+    maskLuaCode(moduleText),
+  );
+  const muzzleBurstBody = muzzleBurstMatch
+    ? extractBalancedLuaBody(moduleText, muzzleBurstMatch)
+    : '';
+  const moduleWithoutMuzzleBurst =
+    muzzleBurstMatch
+      ? moduleText.slice(0, muzzleBurstMatch.index) +
+        ' ' +
+        moduleText.slice(
+          muzzleBurstMatch.index + muzzleBurstMatch[0].length + muzzleBurstBody.length + 3,
+        )
+      : moduleText;
+  const burstCall = isBeamImpactBurstOnly
+    ? undefined
+    : readCallTable(moduleWithoutMuzzleBurst, 'fx.burst');
   // The Damage Type toggle. A replacement blast names the kind inside its
   // table, but an overlay arms WA's own blast instead (`set_message_electric_
   // missile`) and carries no kind, so the arm itself is the other half of the
@@ -3033,7 +3062,7 @@ export async function readBundleFeatures(args: {
     ),
     // The burst is ours when the claim's our-features list has one: the export
     // writes `fx.burst{` / `blast.explode{` only from the card.
-    /(?:fx\.burst|blast\.explode)\s*\{/.test(moduleText),
+    /(?:fx\.burst|blast\.explode)\s*\{/.test(moduleWithoutMuzzleBurst),
   );
   if (custom) {
     carriedHooks.push({
@@ -3444,6 +3473,171 @@ export async function readBundleFeatures(args: {
 
   if (moduleText.includes('wf-lib/electric/taze_mine')) {
     project.electricTazeMines = true;
+  }
+
+  // ---- Muzzle flash FX (`wfws_trail.create` / `muzzle_burst` + `on_fire`/`trigger`) ---
+  const muzzleBurstCall = muzzleBurstBody
+    ? readCallTable(muzzleBurstBody, 'fx.burst')
+    : undefined;
+  const particleCreateCall = readCallTable(moduleText, 'particle.create');
+  const maskedMod = maskLuaCode(moduleText);
+  const hasMuzzleTrigger = /\bparticle\.(?:on_fire|trigger)\s*\(/.test(maskedMod);
+  if ((particleCreateCall?.table || muzzleBurstCall?.table) && hasMuzzleTrigger) {
+    const onFireCall = readCallTable(moduleText, 'particle.on_fire');
+    let optsTbl: LuaTable | undefined = onFireCall?.table;
+    if (!optsTbl) {
+      const optsIdx = maskedMod.search(/\blocal\s+MUZZLE_OPTS\s*=\s*\{/);
+      if (optsIdx !== -1) {
+        const parsed = scanLua(moduleText.slice(optsIdx).replace(/^\s*local\s+/, ''));
+        optsTbl = parsed.assignments['MUZZLE_OPTS'];
+      }
+    }
+    const rawMsg = optsTbl ? str(optsTbl.msg) : undefined;
+    const trigger: MuzzleFlashTrigger =
+      rawMsg === 'fire' || rawMsg === 'release' || rawMsg === 'space' ? rawMsg : 'auto';
+    const baseOpts: Partial<MuzzleFlashConfig> = {
+      enabled: true,
+      trigger,
+      forward: num(optsTbl?.forward) ?? DEFAULT_MUZZLE_FLASH.forward,
+      side: num(optsTbl?.side) ?? DEFAULT_MUZZLE_FLASH.side,
+      lift: num(optsTbl?.lift) ?? DEFAULT_MUZZLE_FLASH.lift,
+      ...(num(optsTbl?.count) !== undefined ? { count: Math.round(num(optsTbl?.count)!) } : {}),
+      ...(num(optsTbl?.angle_offset) !== undefined
+        ? { angleOffsetDeg: num(optsTbl?.angle_offset)! }
+        : {}),
+    };
+
+    if (muzzleBurstCall?.table) {
+      const converted = readBurstRows(muzzleBurstCall.table, {
+        ...DEFAULT_EXPLOSION_EFFECT,
+        ...DEFAULT_MUZZLE_BURST,
+        mode: 'effect',
+        damage: 0,
+        push: 0,
+        hole: 0,
+        damageType: 'blast',
+        poisonPower: 0,
+        target: 'all',
+        sound: 'none',
+        preset: 'custom',
+      });
+      const fxInstallDepth =
+        /\bfx\.install\s*\{[^}]*\bdepth\s*=\s*\{\s*burst\s*=\s*(?:wa\.)?depth\.([A-Z_]+)/.exec(
+          maskedMod,
+        )?.[1];
+      const depthBand: FlightTrailDepth =
+        fxInstallDepth === 'BEHIND' || fxInstallDepth === 'EFFECTS' || fxInstallDepth === 'FRONT'
+          ? fxInstallDepth
+          : 'FRONT';
+      const burstCfg: MuzzleBurstConfig = mergeMuzzleBurstConfig({
+        ...DEFAULT_MUZZLE_BURST,
+        preset: 'custom',
+        radius: converted.radius,
+        color: converted.color,
+        rainbow: converted.rainbow,
+        thickness: converted.thickness,
+        core: converted.core,
+        noise: converted.noise,
+        duration: converted.duration,
+        fade: converted.fade,
+        grow: converted.grow,
+        live: converted.live,
+        segments: converted.segments,
+        ellipseX: converted.ellipseX,
+        ellipseY: converted.ellipseY,
+        rebuffer: converted.rebuffer,
+        rebufferAt: converted.rebuffer ? converted.rebufferAt : DEFAULT_MUZZLE_BURST.rebufferAt,
+        rebufferMode: converted.rebufferMode,
+        style: converted.style,
+        shape: converted.shape,
+        starPoints: converted.starPoints,
+        spin: converted.spin,
+        centerGlow: converted.centerGlow,
+        smoke: converted.smoke,
+        depth: depthBand,
+      });
+      project.muzzleFlash = mergeMuzzleFlashConfig({
+        ...baseOpts,
+        mode: 'explosion',
+        burst: burstCfg,
+      });
+      notes.push('muzzle flash (explosion burst)');
+    } else if (particleCreateCall?.table) {
+      const pt = particleCreateCall.table;
+      const createIdx = maskedMod.search(/\bparticle\.create\s*\{/);
+      const createSlice = createIdx !== -1 ? moduleText.slice(createIdx, createIdx + 1200) : '';
+      const sheetStr = str(pt.sheet);
+      const sheetExpr = /\bsheet\s*=\s*(fx\.[A-Z_]+)/.exec(createSlice)?.[1];
+      const rawSheet = sheetStr ?? sheetExpr ?? '';
+      const builtInArt: MuzzleParticleArtId | null = muzzleArtByPath(rawSheet);
+      let art: MuzzleParticleArtId = builtInArt ?? 'custom';
+      let sheetFile: File | undefined;
+      let sheetPreview: string | undefined;
+      let sheetPath: string | undefined;
+      let sheetWidth: number | undefined;
+      let sheetHeight: number | undefined;
+      let declFrames: number | undefined;
+      let declFps: number | undefined;
+      if (!builtInArt && sheetStr) {
+        const loaded = await readAsset(files, bundleDir, sheetStr);
+        const decl = spriteDecl(weapon, sheetStr);
+        sheetFile = loaded?.file;
+        sheetPreview = loaded?.preview;
+        sheetPath = sheetStr;
+        sheetWidth = loaded?.width;
+        sheetHeight = loaded?.height;
+        declFrames = numFrom(decl?.frames) ?? loaded?.frames;
+        declFps = numFrom(decl?.fps);
+        art = 'custom';
+      }
+      const startRgb = rgbOf(pt);
+      const endR = num(pt.r_end);
+      const endG = num(pt.g_end);
+      const endB = num(pt.b_end);
+      const hasEnd = endR !== undefined && endG !== undefined && endB !== undefined;
+      const depthTok = /\bdepth\s*=\s*(?:wa\.)?depth\.([A-Z_]+)/.exec(createSlice)?.[1];
+      const depthBand = pick(depthTok ?? str(pt.depth), TRAIL_DEPTH, 'FRONT');
+      const frames = Math.max(1, Math.round(num(pt.frames) ?? declFrames ?? 1));
+      project.muzzleFlash = mergeMuzzleFlashConfig({
+        ...baseOpts,
+        mode: 'particles',
+        art,
+        sheetFile,
+        sheetPreview,
+        sheetPath,
+        sheetWidth,
+        sheetHeight,
+        cellW: num(pt.cell_w) ?? sheetWidth ?? DEFAULT_MUZZLE_FLASH.cellW,
+        cellH:
+          num(pt.cell_h) ??
+          (sheetHeight !== undefined ? Math.max(1, Math.floor(sheetHeight / frames)) : DEFAULT_MUZZLE_FLASH.cellH),
+        frames,
+        startFrame: num(pt.start_frame) ?? 0,
+        playMode: pick(pt.play_mode, TRAIL_PLAY, DEFAULT_MUZZLE_FLASH.playMode),
+        fps: num(pt.fps) ?? declFps ?? DEFAULT_MUZZLE_FLASH.fps,
+        speed: num(optsTbl?.speed) ?? num(pt.speed) ?? DEFAULT_MUZZLE_FLASH.speed,
+        lifeFrames: num(pt.life) ?? DEFAULT_MUZZLE_FLASH.lifeFrames,
+        lifeJitter: num(pt.life_jitter) ?? DEFAULT_MUZZLE_FLASH.lifeJitter,
+        scaleStart: num(pt.scale_start) ?? DEFAULT_MUZZLE_FLASH.scaleStart,
+        scaleEnd: num(pt.scale_end) ?? DEFAULT_MUZZLE_FLASH.scaleEnd,
+        alphaStart: num(pt.alpha_start) ?? DEFAULT_MUZZLE_FLASH.alphaStart,
+        alphaEnd: num(pt.alpha_end) ?? DEFAULT_MUZZLE_FLASH.alphaEnd,
+        rotateMode: pick(pt.rotate, TRAIL_ROTATE, DEFAULT_MUZZLE_FLASH.rotateMode) as MuzzleParticleRotateMode,
+        spinMin: num(pt.spin_min) ?? DEFAULT_MUZZLE_FLASH.spinMin,
+        spinMax: num(pt.spin_max) ?? DEFAULT_MUZZLE_FLASH.spinMax,
+        gravity: num(pt.gravity) ?? DEFAULT_MUZZLE_FLASH.gravity,
+        drag: num(pt.drag) ?? DEFAULT_MUZZLE_FLASH.drag,
+        spreadDeg: num(optsTbl?.spread) ?? num(pt.spread) ?? DEFAULT_MUZZLE_FLASH.spreadDeg,
+        jitterPx: num(pt.jitter) ?? DEFAULT_MUZZLE_FLASH.jitterPx,
+        color: startRgb ? hexColor(startRgb.r, startRgb.g, startRgb.b) : DEFAULT_MUZZLE_FLASH.color,
+        colorEnd: hasEnd ? hexColor(endR, endG, endB) : '',
+        rainbow: bool(pt.rainbow) ?? false,
+        blend: pt.blend === 'alpha' || pt.blend === 'add' ? pt.blend : DEFAULT_MUZZLE_FLASH.blend,
+        depth: depthBand,
+        maxParticles: num(pt.max_particles) ?? DEFAULT_MUZZLE_FLASH.maxParticles,
+      });
+      notes.push(`muzzle flash (${art})`);
+    }
   }
 
   return { project, notes, carriedHooks, ...(flightHasRoam ? { flightHasRoam: true } : {}) };
