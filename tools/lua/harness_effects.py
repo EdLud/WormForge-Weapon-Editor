@@ -682,8 +682,8 @@ draw()
 helix_sprites = [d['sprite'] for d in STATE['drawn']]
 check(
     'helix soft trail draws 4 soft ribbon passes (2 counter-phase strands)',
-    len([s for s in helix_sprites if s == 'wf-lib/effects/sprites/px_effects/beam_soft.png']) >= 2
-    and len([s for s in helix_sprites if s == 'wf-lib/effects/sprites/px_effects/beam_glow_soft.png']) >= 2,
+    len([s for s in helix_sprites if s == 'wf-lib/px/sprites/px_effects/beam_soft.png']) >= 2
+    and len([s for s in helix_sprites if s == 'wf-lib/px/sprites/px_effects/beam_glow_soft.png']) >= 2,
     f'sprites={helix_sprites}',
 )
 trail.drop(9901)
@@ -698,8 +698,8 @@ star_b = fx.burst(lua_table(
 for _ in range(7):
     tick_actors()
 draw()
-star_quads = [q for q in STATE['quads'] if q.get('sprite') == 'wf-lib/effects/sprites/px_effects/star.png']
-plasma_ribbons = [d for d in STATE['drawn'] if d.get('sprite') == 'wf-lib/effects/sprites/px_effects/beam_plasma.png']
+star_quads = [q for q in STATE['quads'] if q.get('sprite') == 'wf-lib/px/sprites/px_effects/star.png']
+plasma_ribbons = [d for d in STATE['drawn'] if d.get('sprite') == 'wf-lib/px/sprites/px_effects/beam_plasma.png']
 check(
     'spin_star plasma burst with pulse rebuffer at frame 6 draws plasma ribbons, fx.STAR quads, and positive forward fade',
     star_b is not None
@@ -717,8 +717,8 @@ star_em = fx.emitter(lua_table(
 ))
 tick_actors()
 draw()
-em_star_quads = [q for q in STATE['quads'] if q.get('sprite') == 'wf-lib/effects/sprites/px_effects/star.png']
-em_soft_rings = [d for d in STATE['drawn'] if d.get('sprite') == 'wf-lib/effects/sprites/px_effects/beam_soft.png']
+em_star_quads = [q for q in STATE['quads'] if q.get('sprite') == 'wf-lib/px/sprites/px_effects/star.png']
+em_soft_rings = [d for d in STATE['drawn'] if d.get('sprite') == 'wf-lib/px/sprites/px_effects/beam_soft.png']
 check(
     'emitter with spin_star glow and soft star ring draws fx.STAR quads and soft ribbons',
     star_em is not None and len(em_star_quads) >= 1 and len(em_soft_rings) >= 1,

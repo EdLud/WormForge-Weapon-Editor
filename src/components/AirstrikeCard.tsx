@@ -1620,7 +1620,7 @@ export const AirstrikeCard: React.FC<AirstrikeCardProps> = ({ project, onChange 
                     onChange={(e) => updateStrafe({ trailEnabled: e.target.checked })}
                     className="h-3.5 w-3.5 rounded text-forge-600"
                   />
-                  Tracer Ribbon Trail (effects.sdk)
+                  Tracer Ribbon Trail (wf.sdk)
                 </label>
 
                 <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-stone-200 bg-stone-50/70 px-3 py-2 text-xs font-semibold text-stone-700 dark:border-stone-700 dark:bg-stone-900/60 dark:text-stone-300">

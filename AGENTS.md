@@ -44,8 +44,8 @@ src/
    ├─ modLib/{scan,loadFiles,modToml,luaTable,luaStrings,mapRecord,importFeatures,importWeapon,importPack,splitModule,ownOutput,carryClosure}.ts
    └─ pxl/{readPxl,readWepManifest,readSpriteScripts,loadPxl,importPxlWeapon}.ts
 spec/lua_sdk/
-├─ wfws_sdk/                 # wfws.sdk 1.1.5: sprite_builder, trail, swing, airstrike, firing
-└─ effects_sdk/              # effects.sdk 1.0.1: trail, px_effects, custom_explosion
+├─ wfws_sdk/                 # wfws.sdk 1.2.1: sprite_builder, trail, swing, airstrike, firing
+└─ effects_sdk/              # local preview art + Python harness reference (runtime lives in wf.sdk 0.4.0+)
 src-tauri/                   # Tauri v2 desktop app (native Save As)
 tools/                       # check_*.ts, audit_*.ts, gen_test_pack.ts, replay_diag.ts, lua/harness_*.py
 ```
@@ -91,7 +91,7 @@ bun run tauri:build    # desktop installer
 
 ## 4. Domain Model & Importers (`.wep`, `.pxl`, `modLib`)
 
-- **WormBench bundle layout**: `mod.toml` (`api_version = 5`, `format_version = 2`), `weapons/<mod>.lua`, `profiles/<Name>.toml`, optional `weps/<file>.wep`, `sprites/<mod>/*`, `sounds/<mod>/*`, plus `wf-lib/wfws_sdk/` (always) and `wf-lib/effects_sdk/` (when effects are used). `copy_from = "stock.<slot>"` and `wep = "..."` are mutually exclusive.
+- **WormBench bundle layout**: `mod.toml` (`api_version = 5`, `format_version = 2`), `weapons/<mod>.lua`, `profiles/<Name>.toml`, optional `weps/<file>.wep`, `sprites/<mod>/*`, `sounds/<mod>/*`, plus `wf-lib/wfws_sdk/` (web exports). `copy_from = "stock.<slot>"` and `wep = "..."` are mutually exclusive.
 - **Weapon options (`[[components.options]]`)**: Declared on the component; only non-default values are written to `profiles/<Name>.toml` under `[options."<id>"]`. `data = true` binds an integer weapon data field.
 - **API 5 compatibility**: Importer dual-reads API 4 (`cluster = { ... }`, `:hurt`, `on_bump`) and API 5 (`cluster_sprite`, `cluster_homing_sprite`, `:hit`, `on_contact`) and auto-runs `migrateApi4Lua` (`src/utils/api4Migration.ts`) on `api_version < 5` bundles. Pending engine keys missing from older `wbcheck` builds live in `PENDING_ENGINE_KEYS` in `tools/check_pack_fixture.ts`.
 - **`.wep` parser (`wepParser.ts`)**: Magic `[0x06, 0xDD, 0xBB, 0x5A]`, Latin-1 name at `0x1E4`, `0x1D0` record slab at byte 4. Air strikes apply `STRIKE_SHIFT = 0x14` to body fields (not `strike.*`); Armageddon (special 24) shifts the meteor body `+4` into `armageddon.meteor.*`. Use `decodeRecordId()` to strip `0x10000` flags and `??` everywhere for numbers so `0` survives. Stores decoded `wepBaseline` for diffing; never trust filenames over decoded fields.
@@ -105,7 +105,7 @@ bun run tauri:build    # desktop installer
 
 ---
 
-## 5. Generator & SDK Contracts (`luaGenerator.ts`, `wfws.sdk`, `effects.sdk`)
+## 5. Generator & SDK Contracts (`luaGenerator.ts`, `wfws.sdk`, `wf.sdk`)
 
 - **Diff-based emission**: Diff against `wepBaseline` (`useWepFile`) or `donorBaseline` (stock donors). Refuse unknown `copy_from` templates cleanly with a comment (checked by `check_copyfrom.ts` and `gen_test_pack.ts`). Always emit `effectiveSlot(project)` (`slot || based_on || 'grenade'`) for both manifest `default_position` and profile `stock.<slot>`.
 - **Record invariants**: Actions (`none`/`bounce`/`homing`/`roam`/`dig`) and bursts (`nothing`/`clusters`/`fire`) are mutually exclusive. Never combine `worms` (`0x3C`) with individual worm collision flags (expand `worms` instead). Switching actions/clustlet actions emits the destination group in full (`+0xA8..+0xD0` slab aliasing); drop empty tables so re-exports never drift. Subtype 24 belongs to the Armageddon donor and writes the nested `armageddon = { meteor = { ... } }` body, never `missile`.
@@ -125,9 +125,9 @@ bun run tauri:build    # desktop installer
   - Visual painter matches `BeamPreview.tsx` (nearest-neighbour, 3x `beam_kinks`, >= 45% end taper, inward `end_sprite` caps, `look = "trail"` normalized to ribbon).
   - **Pre-Buffer Beam (`pre_buffer`)**: Supported in both `M.beam` and `M.beam_buffer`, with terrain trace, `grow`/`full`/twin-rail `converge`, `straight`/`arc`/`jagged`, orb scale/motes, tint/rainbow, alpha ramp, pulse, flicker, texture and depth; claim `preBuffer.artStyle` sheets.
 - **Airstrike takeover (`wfws_airstrike.lua`)**: `air.install` + `air.strike` with flyover curves, 7 release patterns, articulated parts, nested `projectile = { ... }` + `is_bit = air.is_bit`, and strafe/crash FX. Native air strikes cannot run `on_explode` or `cluster_homing_sprite`.
-- **Effects (`effects.sdk` 1.0.1)**:
+- **Effects (`wf.sdk` 0.4.0+, `wf-lib/effects/*`, sprites under `wf-lib/px/sprites/px_effects/`)**:
   - **Ribbon trail**: Registered after `sb.flight`, waits one frame when `sb.role` is undecided (`nil`).
-  - **Explosion burst & blast (`emitExplosionEffectLines`)**: Shared helper for native `on_explode` and beam `on_impact`. Distinguishes `silencesBlast` (zeros native missile/mine blast in record) from `needsCustomExplosionLib` (requires `custom_explosion` for `mode === 'blast'`, including beams). Sets `fx.install{ depth = { burst = wa.depth.FRONT } }` and always requires `trail` alongside `fx`. `effects.sdk` adopts orphaned component effects by longest ID prefix.
+  - **Explosion burst & blast (`emitExplosionEffectLines`)**: Shared helper for native `on_explode` and beam `on_impact`. Distinguishes `silencesBlast` (zeros native missile/mine blast in record) from `needsCustomExplosionLib` (requires `custom_explosion` for `mode === 'blast'`, including beams). Sets `fx.install{ depth = { burst = wa.depth.FRONT } }` and always requires `trail` alongside `fx`. `px_effects` adopts orphaned component effects by longest ID prefix.
   - **Emitter (`fx.emitter`)**: Never writes `on_fire`. Muzzle tracks via deduplicated `FRAME_FINISH`; rounds (and placed mines via `on_place` + `wa.mines`) track per ID via `EMITTER_ROUNDS`. Defaults `followFireAngle` on.
   - **Electric & Poison**: `px.electric` arms hits via `local zap` (declared at module top, required inside `install`) + optional `taze_mine`; never require `wa`-reading modules at top level. Poison uses `worm:poison(n)` status doses (`PoisonDoseField`), never `kind = "poison"`.
   - **Terrain stamp & pierce**: Bakes 32-frame strips (`frames = 32`, `stampAngleForFrame` returns degrees), clears worms via `STAMP_CLEAR`, or replaces blast with `STAMP_HIT` (`silencesBlast`).
@@ -137,7 +137,7 @@ bun run tauri:build    # desktop installer
 ## 6. Export Contract (`packExporter.ts`, `modExporter.ts`)
 
 - One emitter `weaponBundlePart` + `emitPackFiles(pack, libraries, fetchBytes)` for both 1-weapon (`syncPackToSoleWeapon`) and N-weapon packs (`PackLibraries` args keep it runnable in Bun).
-- Bundles `wf-lib/wfws_sdk/` and `wf-lib/effects_sdk/` on web exports; Tauri desktop EXE exports (`isDesktopBuild()`) pass `{}` so `wf-lib/` is omitted and older EXEs do not overwrite newer installed/server SDKs (while `mod.toml` keeps its `dependencies` intact).
+- Bundles `wf-lib/wfws_sdk/` on web exports; never bundles `wf-lib/effects_sdk/` or `wf-lib/sdk/` (effects live in `wf.sdk` 0.4.0+ and duplicate exports fail load). Tauri EXE exports (`isDesktopBuild()`) pass `{}` to omit all `wf-lib/`.
 - `sheetDedupe.ts` deduplicates identical sheet bytes whose `[sprites."..."]` declarations (`frames`, `fps`, `play`) match, rewriting Lua quotes and manifest entries once per pack; `weps/<slug>/<file>.wep` isolates `.wep` files in multi-weapon packs.
 - `validateBundle` refuses duplicate/unnamespaced IDs, missing files, duplicate TOML sprite tables, and blocking `checkLua` errors. Tauri exports use native Save As; browsers download.
 

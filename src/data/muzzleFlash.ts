@@ -64,7 +64,7 @@ export const MUZZLE_PARTICLE_ARTS: readonly MuzzleParticleArtMeta[] = [
   {
     id: 'spark',
     label: 'Electric Spark',
-    hint: 'Built-in effects.sdk 10-frame 60x60 crackling spark strip',
+    hint: 'Built-in wf.sdk 10-frame 60x60 crackling spark strip',
     bundlePath: 'fx.SPARK',
     isLuaExpr: true,
     cellW: 60,
@@ -75,7 +75,7 @@ export const MUZZLE_PARTICLE_ARTS: readonly MuzzleParticleArtMeta[] = [
   {
     id: 'star',
     label: 'Star Flare',
-    hint: 'Built-in effects.sdk 64x64 four-point flare',
+    hint: 'Built-in wf.sdk 64x64 four-point flare',
     bundlePath: 'fx.STAR',
     isLuaExpr: true,
     cellW: 64,
@@ -86,7 +86,7 @@ export const MUZZLE_PARTICLE_ARTS: readonly MuzzleParticleArtMeta[] = [
   {
     id: 'glow',
     label: 'Halo Glow',
-    hint: 'Built-in effects.sdk 128x128 soft halo bloom',
+    hint: 'Built-in wf.sdk 128x128 soft halo bloom',
     bundlePath: 'fx.BLOB',
     isLuaExpr: true,
     cellW: 128,
@@ -97,7 +97,7 @@ export const MUZZLE_PARTICLE_ARTS: readonly MuzzleParticleArtMeta[] = [
   {
     id: 'cloud',
     label: 'Smoke Cloud',
-    hint: 'Built-in effects.sdk 64x64 smoke puff',
+    hint: 'Built-in wf.sdk 64x64 smoke puff',
     bundlePath: 'fx.SMOKE',
     isLuaExpr: true,
     cellW: 64,
@@ -131,10 +131,34 @@ export function muzzleArtByPath(sheet: string): MuzzleParticleArtId | null {
   if (s === 'wf-lib/wfws/sprites/beam_orb.png') return 'orb';
   if (s === 'wf-lib/wfws/sprites/beam_orb_soft.png') return 'orb_soft';
   if (s === 'wf-lib/wfws/sprites/beam_orb_plasma.png') return 'orb_plasma';
-  if (s === 'fx.SPARK' || s === 'wf-lib/effects/sprites/px_effects/spark') return 'spark';
-  if (s === 'fx.STAR' || s === 'wf-lib/effects/sprites/px_effects/star.png') return 'star';
-  if (s === 'fx.BLOB' || s === 'wf-lib/effects/sprites/px_effects/glow.png') return 'glow';
-  if (s === 'fx.SMOKE' || s === 'wf-lib/effects/sprites/px_effects/cloud.png') return 'cloud';
+  if (
+    s === 'fx.SPARK' ||
+    s === 'wf-lib/px/sprites/px_effects/spark' ||
+    s === 'wf-lib/effects/sprites/px_effects/spark'
+  ) {
+    return 'spark';
+  }
+  if (
+    s === 'fx.STAR' ||
+    s === 'wf-lib/px/sprites/px_effects/star.png' ||
+    s === 'wf-lib/effects/sprites/px_effects/star.png'
+  ) {
+    return 'star';
+  }
+  if (
+    s === 'fx.BLOB' ||
+    s === 'wf-lib/px/sprites/px_effects/glow.png' ||
+    s === 'wf-lib/effects/sprites/px_effects/glow.png'
+  ) {
+    return 'glow';
+  }
+  if (
+    s === 'fx.SMOKE' ||
+    s === 'wf-lib/px/sprites/px_effects/cloud.png' ||
+    s === 'wf-lib/effects/sprites/px_effects/cloud.png'
+  ) {
+    return 'cloud';
+  }
   return null;
 }
 

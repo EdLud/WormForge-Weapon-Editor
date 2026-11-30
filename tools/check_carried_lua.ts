@@ -30,7 +30,12 @@ import { readBundles, readWeapons } from '../src/utils/modLib/scan';
 import { importBundleWeapon } from '../src/utils/modLib/importWeapon';
 import { ownOutputOf } from '../src/utils/modLib/ownOutput';
 import { splitModule } from '../src/utils/modLib/splitModule';
-import { carryClosure, dependencyForModule, rewriteBundlePaths } from '../src/utils/modLib/carryClosure';
+import {
+  carryClosure,
+  dependencyForModule,
+  rewriteBundlePaths,
+  rewriteEffectsSpritePaths,
+} from '../src/utils/modLib/carryClosure';
 import { declaredNames, generateLuaCode, generateModToml, sanitizeModFolder } from '../src/utils/luaGenerator';
 import { migrateApi4Lua } from '../src/utils/api4Migration';
 import { checkLua } from '../src/utils/luaCheck';
@@ -408,8 +413,9 @@ function carryOf(moduleText: string, project: WeaponProject) {
   );
   check(
     'and the dependency the code needs is in the manifest',
-    /effects\.sdk/.test(generateModToml(project)),
-    generateModToml(project).split('\n').find((line) => line.includes('effects.sdk')) ?? 'no effects.sdk',
+    /dependencies = \[[^\]]*"wf\.sdk"/.test(generateModToml(project)) &&
+      !/effects\.sdk/.test(generateModToml(project)),
+    generateModToml(project).split('\n').find((line) => line.includes('dependencies')) ?? 'no dependencies',
   );
 }
 
@@ -1213,12 +1219,46 @@ entry = "weapons/bomb.lua"
 // ---- dependencies ------------------------------------------------------
 check(
   'every library module maps to the dependency that provides it',
-  dependencyForModule('wf-lib/effects/px_effects') === 'effects.sdk' &&
+  dependencyForModule('wf-lib/effects/px_effects') === 'wf.sdk' &&
+    dependencyForModule('wf-lib/effects/trail') === 'wf.sdk' &&
+    dependencyForModule('wf-lib/px_hold_art') === 'wf.sdk' &&
     dependencyForModule('wf-lib/electric/damage') === 'px.electric' &&
     dependencyForModule('wf-lib/holds') === 'wf.sdk' &&
     dependencyForModule('wf-lib/fire_seq') === 'px.fire_seq' &&
     dependencyForModule('lib/whatever') === null,
 );
+
+// ---- legacy effects sprite literal migration ---------------------------
+{
+  const commentSample = lines(
+    'local s = "wf-lib/effects/sprites/px_effects/glow.png"',
+    '-- "wf-lib/effects/sprites/px_effects/star.png" comment untouched',
+  );
+  const rewrittenDirect = rewriteEffectsSpritePaths(commentSample);
+  const legacyGlow = carryOf(
+    lines(
+      'local spr = "wf-lib/effects/sprites/px_effects/glow.png"',
+      'return { install = function(ctx) wa.weapons.replace{ sprites = { spr }, on_explode = { on = function(ev)',
+      '  -- "wf-lib/effects/sprites/px_effects/star.png" comment untouched',
+      '  local _ = spr',
+      'end } } end }',
+    ),
+    baseProject(),
+  );
+  const rewrittenText = [
+    ...legacyGlow.carried.preamble.map((b) => b.text),
+    ...legacyGlow.carried.prologue.map((b) => b.text),
+    legacyGlow.hook.text,
+  ].join('\n');
+  check(
+    'carriedLua rewrites legacy effects sprite strings to wf-lib/px/sprites/px_effects without touching comments',
+    rewrittenDirect.includes('"wf-lib/px/sprites/px_effects/glow.png"') &&
+      rewrittenDirect.includes('-- "wf-lib/effects/sprites/px_effects/star.png"') &&
+      rewrittenText.includes('"wf-lib/px/sprites/px_effects/glow.png"') &&
+      rewrittenText.includes('-- "wf-lib/effects/sprites/px_effects/star.png"'),
+    `${rewrittenDirect}\n---\n${rewrittenText}`,
+  );
+}
 
 // ---- API 4 -> API 5 Lua migration helper -----------------------------------
 {

@@ -380,18 +380,9 @@ export interface WfwsLibraries {
   sheets?: { path: string; url: string }[];
 }
 
-/** A library bundle web exports ship when provided. */
-export interface PackLibrary {
-  modToml: string;
-  files: { path: string; text: string }[];
-  /** The sheets its manifest declares, fetched as bytes at export time. */
-  sheets: { path: string; url: string }[];
-}
-
-/** Whatever an export needs from outside: optional SDK libraries for web builds. */
+/** Whatever an export needs from outside: optional `wfws.sdk` library for web builds. */
 export interface PackLibraries {
   wfws?: WfwsLibraries;
-  effects?: PackLibrary;
   /** Self-contained beam textures shipped inside beam weapon folders (`beam.png`, `beam_glow.png`, `beam_end.png`, `beam_orb.png`). */
   beamSheets?: { coreUrl: string; glowUrl: string; endUrl?: string; orbUrl?: string };
 }
@@ -405,12 +396,11 @@ export interface PackLibraries {
  * `tools/check_pack_roundtrip.ts` compares them file for file.
  *
  * The libraries are arguments rather than imports so this module stays free of
- * Vite's `?raw`; `modExporter.ts` supplies the versions from `spec/` and the
- * `fetch` the effects SDK's sheets need.
+ * Vite's `?raw`; `modExporter.ts` supplies `wfws.sdk` from `spec/`.
  *
  * The order is the layout the engine expects: the bundle folder, one module per
- * component under `weapons/`, the shared `mod.toml` and one profile, then the
- * library bundles beside it under `wf-lib/`.
+ * component under `weapons/`, the shared `mod.toml` and one profile, then
+ * `wf-lib/wfws_sdk/` beside it on web builds.
  */
 export async function emitPackFiles(
   pack: PackProject,
@@ -492,10 +482,10 @@ export async function emitPackFiles(
   }
   await put(`${packFolder}/profiles/${profileName}.toml`, profileToml);
 
-  // Web exports include `wf-lib/wfws_sdk/` and `wf-lib/effects_sdk/` so
-  // browser downloads unpack straight into `Mods/`. Desktop EXE builds pass
-  // `{}` so older local executables do not overwrite newer server or installed
-  // SDKs; the weapon bundle's `mod.toml` still declares its dependencies.
+  // Web exports include `wf-lib/wfws_sdk/` so browser downloads unpack
+  // straight into `Mods/`. Desktop EXE builds pass `{}` so older local
+  // executables do not overwrite newer server or installed SDKs; the weapon
+  // bundle's `mod.toml` still declares its dependencies (`wfws.sdk`, `wf.sdk`).
   const wfws = libraries.wfws;
   if (wfws) {
     await put('wf-lib/wfws_sdk/mod.toml', wfws.modToml);
@@ -517,20 +507,6 @@ export async function emitPackFiles(
         const bytes = await fetchBytes(sheet.url);
         if (bytes) await put(sheet.path, bytes);
       }
-    }
-  }
-
-  // Web exports also include `wf-lib/effects_sdk/` alongside `wfws_sdk`.
-  const effects = libraries.effects;
-  if (effects) {
-    await put('wf-lib/effects_sdk/mod.toml', effects.modToml);
-    for (const file of effects.files) await put(file.path, file.text);
-    for (const sheet of effects.sheets) {
-      // A declared sprite without its file fails the install, so the sheets go
-      // with the manifest that names them. They are the SDK's own art, fetched
-      // from `spec/` rather than copied into `public/`.
-      const bytes = await fetchBytes(sheet.url);
-      if (bytes) await put(sheet.path, bytes);
     }
   }
 

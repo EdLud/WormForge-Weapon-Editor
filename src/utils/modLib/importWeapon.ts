@@ -806,8 +806,8 @@ export async function importBundleWeapon(
       );
     }
     // A carried `require` needs its own dependency in `mod.toml`: the export
-    // ships our SDK folders, but the engine resolves `wf-lib/effects/*` through
-    // `effects.sdk` and `wf-lib/electric/*` through `px.electric`.
+    // ships `wfws.sdk` on web builds, while the engine resolves `wf-lib/effects/*`
+    // through `wf.sdk` (0.4.0+) and `wf-lib/electric/*` through `px.electric`.
     if (carried.dependencies.length > 0) {
       const existing = new Set(nextProject.extraDependencies ?? []);
       const added = carried.dependencies.filter((dependency) => !existing.has(dependency));

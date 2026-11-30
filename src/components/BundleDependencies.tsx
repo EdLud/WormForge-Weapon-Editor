@@ -134,7 +134,7 @@ export function BundleDependencies({ project, onChange }: BundleDependenciesProp
                 type="text"
                 value={draft}
                 spellCheck={false}
-                placeholder="effects.sdk"
+                placeholder="wf.sdk"
                 onChange={(e) => {
                   setDraft(e.target.value);
                   setError(null);
@@ -162,8 +162,7 @@ export function BundleDependencies({ project, onChange }: BundleDependenciesProp
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
             <span className="text-[11px] text-stone-500 dark:text-stone-400">Known:</span>
             {[
-              { id: 'effects.sdk', hint: 'Project X effects (trail, bursts, emitters)' },
-              { id: 'wf.sdk', hint: 'WormBench SDK (holds, shared sprites)' },
+              { id: 'wf.sdk', hint: 'WormBench SDK (holds, effects: trails, bursts, emitters)' },
               { id: 'wfws.sdk', hint: 'WFWS flight sprite builder (primary, bits, states)' },
               { id: 'px.fire_seq', hint: 'Sequential-fire burst library (wf-lib/fire_seq)' },
               { id: 'px.electric', hint: 'Project X electric hold (tazed blast, electric weapons)' },

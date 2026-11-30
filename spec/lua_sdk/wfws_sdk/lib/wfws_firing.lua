@@ -1870,7 +1870,7 @@ local function ensure_beam_renderer()
   local ORB_BROKEN = {}
   local ORB_FALLBACKS = {
     "wf-lib/wfws/sprites/beam_orb.png",
-    "wf-lib/effects/sprites/px_effects/glow.png",
+    "wf-lib/px/sprites/px_effects/glow.png",
   }
 
   local function draw_quad_orb(sprite, x, y, size, color, depth, visibility)

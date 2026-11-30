@@ -126,9 +126,9 @@ export function RibbonTrailCard({ project, onChange }: CardProps) {
     <div className="space-y-5">
       <SectionHeader
         title="Ribbon Trail"
-        code="wf-lib/effects/trail (effects.sdk)"
+        code="wf-lib/effects/trail (wf.sdk)"
         icon={<Zap className="h-4 w-4 text-forge-500" aria-hidden="true" />}
-        desc="Samples the flying projectile and draws an additive tapered beam + glow ribbon trail. Automatically adds effects.sdk to mod dependencies."
+        desc="Samples the flying projectile and draws an additive tapered beam + glow ribbon trail. Automatically adds wf.sdk to mod dependencies."
         right={
           <label
             className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 transition-colors ${
@@ -325,7 +325,7 @@ export function RibbonTrailCard({ project, onChange }: CardProps) {
               <TooltipLabel
                 label="Texture Style"
                 code="style"
-                desc="Shared effects.sdk beam and glow texture family."
+                desc="Shared wf.sdk beam and glow texture family."
               />
               <div className="grid grid-cols-3 gap-1 rounded-xl border border-stone-200 bg-stone-100 p-1 dark:border-stone-800 dark:bg-stone-950/60">
                 {(
@@ -520,11 +520,11 @@ export function ExplosionEffectCard({ project, onChange }: CardProps) {
     <div className="space-y-5">
       <SectionHeader
         title={isBeam ? 'Beam Impact Explosion' : 'Explosion Burst'}
-        code={isBeam ? 'on_impact -> wf-lib/effects/px_effects (effects.sdk)' : 'wf-lib/effects/px_effects (effects.sdk)'}
+        code={isBeam ? 'on_impact -> wf-lib/effects/px_effects (wf.sdk)' : 'wf-lib/effects/px_effects (wf.sdk)'}
         icon={<Sparkles className="h-4 w-4 text-forge-500" aria-hidden="true" />}
         desc={
           isBeam
-            ? 'Full effects-SDK burst and optional custom_explosion blast spawned at the beam impact point inside on_impact.'
+            ? 'Full wf.sdk burst and optional custom_explosion blast spawned at the beam impact point inside on_impact.'
             : 'Shockwave ring and squashed lens rendered from on_explode using beam, beam_glow, and optional smoke sheets.'
         }
         right={
@@ -850,7 +850,7 @@ export function ExplosionEffectCard({ project, onChange }: CardProps) {
               <TooltipLabel
                 label="Texture Style"
                 code="style"
-                desc="Shared effects.sdk ribbon texture family."
+                desc="Shared wf.sdk ribbon texture family."
               />
               <div className="grid grid-cols-3 gap-1 rounded-xl border border-stone-200 bg-stone-100 p-1 dark:border-stone-800 dark:bg-stone-950/60">
                 {(

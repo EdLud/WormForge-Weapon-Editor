@@ -7,12 +7,11 @@
 // declared dependency's own `[exports]` table (`lua-host/src/modules.rs`), so a
 // name that is not in one of these lists is not a name the export can write.
 //
-// Measured against the installed bundles' manifests (`Mods/wf-lib/sdk`,
-// `effects_sdk`, `px_electric`, `px_fire_seq`, `wfws_sdk`) and against every
-// `require("wf-lib/…")` in the installed corpus. `px.electric` exports
-// `taze_mine` (three bundles require it) and does not export `hold`; `wf.sdk`
-// does not export `wf-lib/sdk`. Both were in this table the other way round,
-// which made the export refuse the Conductor and the Pulsar for code that loads.
+// Measured against the installed bundles' manifests (`wf.sdk` 0.4.0,
+// `px_electric` 0.5.10, `px_fire_seq` 1.3.9, `wfws_sdk`) and against every
+// `require("wf-lib/...")` in the installed corpus. Starting in `wf.sdk` 0.4.0,
+// `wf-lib/effects/*` (`trail`, `px_effects`, `custom_explosion`) and
+// `wf-lib/px_hold_art` live in `wf.sdk` (`effects.sdk` is retired).
 
 export const SDK_MODULE_EXPORTS: Record<string, string[]> = {
   'wf.sdk': [
@@ -23,6 +22,10 @@ export const SDK_MODULE_EXPORTS: Record<string, string[]> = {
     'wf-lib/tooltip',
     'wf-lib/lightning',
     'wf-lib/px_sprite_builder',
+    'wf-lib/px_hold_art',
+    'wf-lib/effects/trail',
+    'wf-lib/effects/px_effects',
+    'wf-lib/effects/custom_explosion',
   ],
   'wfws.sdk': [
     'wf-lib/wfws_sprite_builder',
@@ -31,12 +34,7 @@ export const SDK_MODULE_EXPORTS: Record<string, string[]> = {
     'wf-lib/wfws_firing',
     'wf-lib/wfws_trail',
   ],
-  'effects.sdk': [
-    'wf-lib/effects/trail',
-    'wf-lib/effects/px_effects',
-    'wf-lib/effects/custom_explosion',
-  ],
-  'px.fire_seq': ['wf-lib/fire_seq', 'wf-lib/px_hold_art', 'wf-lib/seq-spb'],
+  'px.fire_seq': ['wf-lib/fire_seq', 'wf-lib/seq-spb'],
   'px.electric': ['wf-lib/electric/damage', 'wf-lib/electric/taze_mine'],
 };
 
@@ -48,7 +46,7 @@ export const SDK_MODULE_EXPORTS: Record<string, string[]> = {
  */
 export const SDK_MODULE_PREFIXES: { prefix: string; id: string }[] = [
   { prefix: 'wf-lib/wfws_sdk/', id: 'wfws.sdk' },
-  { prefix: 'wf-lib/effects/', id: 'effects.sdk' },
+  { prefix: 'wf-lib/effects/', id: 'wf.sdk' },
   { prefix: 'wf-lib/electric/', id: 'px.electric' },
 ];
 

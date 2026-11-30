@@ -847,7 +847,7 @@ const TESTS: TestCase[] = [
     }),
     intent: 'Effects-SDK ribbon trail on a dropped fused weapon, main round only.',
     expect: 'A thin white ribbon follows the falling dynamite and fades after it explodes.',
-    watch: 'No ribbon (effects.sdk missing / hook not firing), or ribbon never fading (drop).',
+    watch: 'No ribbon (wf.sdk missing / hook not firing), or ribbon never fading (drop).',
   },
   {
     project: makeOp({
@@ -3797,7 +3797,7 @@ const TESTS: TestCase[] = [
       }),
     }),
     intent:
-      'Vanilla repeat-fire Uzi burst (`gun.bullets = 10`, zero `on_fire` hook so WA fires native bullets) with both an `effects.sdk` muzzle burst and a 4-frame firing strip triggered on every bullet via `worm.shots_fired`.',
+      'Vanilla repeat-fire Uzi burst (`gun.bullets = 10`, zero `on_fire` hook so WA fires native bullets) with both a `wf.sdk` muzzle burst and a 4-frame firing strip triggered on every bullet via `worm.shots_fired`.',
     expect:
       'Pressing Space fires all 10 native Uzi rounds while restarting both the 4-frame firing flash and the cyan/purple plasma spin-star burst at the barrel on each round of the burst.',
     watch:
@@ -4077,7 +4077,7 @@ const TESTS: TestCase[] = [
       },
     }),
     intent:
-      'Timed spin-up fanned beam salvo (`SEQ.on_shot` across 5 accelerating volleys of 3 fanned beams) paired with `effects.sdk` crackling `fx.SPARK` muzzle particles.',
+      'Timed spin-up fanned beam salvo (`SEQ.on_shot` across 5 accelerating volleys of 3 fanned beams) paired with `wf.sdk` crackling `fx.SPARK` muzzle particles.',
     expect:
       'Spin up for 240 ms while quiet, then each of the 5 fanned beam volleys triggers one crisp 10-particle spark spray at the gun tip (not 3x per volley).',
     watch:
@@ -4397,7 +4397,6 @@ for (const test of TESTS) {
   for (const dep of autoDependenciesForProject(project)) {
     if (dep.id === 'wf.sdk') usesHolds = true;
     else if (dep.id === 'wfws.sdk') usesBuilders = true;
-    else if (dep.id === 'effects.sdk') usesExplosion = true;
     else if (dep.id === 'px.electric') usesElectric = true;
     else if (dep.id === 'px.fire_seq') usesFireSeq = true;
   }
@@ -4420,10 +4419,9 @@ for (const test of TESTS) {
 
 // mod.toml
 const dependencies: string[] = [];
-// The WFWS builder is its own bundle; `wf.sdk` carries the hold art module.
-if (usesHolds) dependencies.push('wf.sdk');
+// The WFWS builder is its own bundle; `wf.sdk` 0.4.0+ carries hold art and effects.
+if (usesHolds || usesRibbon || usesExplosion) dependencies.push('wf.sdk');
 if (usesBuilders) dependencies.push('wfws.sdk');
-if (usesRibbon || usesExplosion) dependencies.push('effects.sdk');
 // An electric burst tazes through this module, which the weapon requires.
 if (usesElectric) dependencies.push('px.electric');
 if (usesFireSeq) dependencies.push('px.fire_seq');

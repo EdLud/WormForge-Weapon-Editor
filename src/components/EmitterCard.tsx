@@ -154,7 +154,7 @@ function Toggle({
 }
 
 /**
- * PX's effect manager as a live emitter (`fx.emitter`, effects.sdk).
+ * PX's effect manager as a live emitter (`fx.emitter`, wf.sdk).
  *
  * It is a *placement* card rather than a burst: the emitter is an actor that
  * follows either the worm's muzzle (so the ring sits where the barrel points,
@@ -184,7 +184,7 @@ export function EmitterCard({ project, onChange }: CardProps) {
     <div className="space-y-5">
       <SectionHeader
         title="Emitter"
-        code="wf-lib/effects/px_effects (effects.sdk)"
+        code="wf-lib/effects/px_effects (wf.sdk)"
         icon={<Orbit className="h-4 w-4 text-forge-500" aria-hidden="true" />}
         desc="Live effects that follow the muzzle, a fired round, or a strike plane. Tap for placement, timing, and effect details."
         right={
@@ -527,7 +527,7 @@ export function EmitterCard({ project, onChange }: CardProps) {
               <TooltipLabel
                 label="Texture Style"
                 code="style"
-                desc="Shared effects.sdk ribbon texture family for reach bolts, ring, and trail."
+                desc="Shared wf.sdk ribbon texture family for reach bolts, ring, and trail."
               />
               <div className="grid grid-cols-3 gap-1 rounded-xl border border-stone-200 bg-stone-100 p-1 dark:border-stone-800 dark:bg-stone-950/60">
                 {(

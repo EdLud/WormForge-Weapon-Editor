@@ -4931,7 +4931,7 @@ export const HoldPreview: React.FC<HoldPreviewProps> = ({ project, onChange }) =
                 {muzzleEnabled ? (
                   <span className="rounded border border-forge-300 bg-forge-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-forge-700 dark:border-forge-700 dark:bg-forge-950/50 dark:text-forge-300">
                     {muzzleCfg.mode === 'explosion'
-                      ? `effects.sdk burst (r=${muzzleCfg.burst.radius})`
+                      ? `wf.sdk burst (r=${muzzleCfg.burst.radius})`
                       : `${muzzleCfg.count}x ${muzzleCfg.art}`}
                   </span>
                 ) : (
@@ -4941,7 +4941,7 @@ export const HoldPreview: React.FC<HoldPreviewProps> = ({ project, onChange }) =
                 )}
               </div>
               <p className="text-[11px] text-stone-500 dark:text-stone-400">
-                Spawn custom PNG/built-in particles or an effects.sdk shockwave at the gun tip ({muzzleCfg.forward}, {muzzleCfg.side}, {muzzleCfg.lift} px) on Spacebar or fire.
+                Spawn custom PNG/built-in particles or a wf.sdk shockwave at the gun tip ({muzzleCfg.forward}, {muzzleCfg.side}, {muzzleCfg.lift} px) on Spacebar or fire.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">

@@ -77,7 +77,7 @@ export interface CarryResult {
   floatRandom: boolean;
   /** Blocks refused, and why. */
   refused: string[];
-  /** The bundle dependencies a carried `require` needs (`effects.sdk`, …). */
+  /** The bundle dependencies a carried `require` needs (`wf.sdk`, `px.electric`, ...). */
   dependencies: string[];
   /**
    * Carried `require`s nothing in the export provides. These are not warnings:
@@ -440,7 +440,7 @@ export function carryClosure(
 
   // ---- what a surviving require needs from `mod.toml` ----------------------
   // A carried `require("wf-lib/effects/…")` only resolves at load if the bundle
-  // declares `effects.sdk`, and an import never saw a manifest line for it: the
+  // declares `wf.sdk` (0.4.0+), and an import never saw a manifest line for it: the
   // editor's own feature dependencies cover its own output, not a bundle's code.
   // A module nothing here ships is named instead, because the export would fail
   // at load and the author needs to know which line to add.
@@ -467,9 +467,10 @@ export function carryClosure(
     // "sprites/vortex/hold.png"` has to name the folder the file is written to
     // or the call fails when it runs.
     const moved = rewriteBundlePaths(fixed, folder);
+    const relocated = rewriteEffectsSpritePaths(moved.text);
     const migrated = migrateApi4
-      ? migrateApi4Lua(moved.text)
-      : { text: moved.text, rewrites: [] as string[], warnings: [] as string[] };
+      ? migrateApi4Lua(relocated)
+      : { text: relocated, rewrites: [] as string[], warnings: [] as string[] };
     return {
       text: migrated.text,
       rewrites: rewrittenCalls(renamed, fixed),
@@ -603,6 +604,20 @@ function rewrittenCalls(before: string, after: string): string[] {
 /** `math.random()` returns a float: there is no `wa.random` form that matches. */
 function hasFloatRandom(code: string): boolean {
   return /(^|[^A-Za-z0-9_.])math\s*\.\s*random\s*\(\s*\)/.test(maskLuaCode(code));
+}
+
+/**
+ * Migrates legacy `wf-lib/effects/sprites/px_effects/...` literals to `wf.sdk`
+ * 0.4.0's `wf-lib/px/sprites/px_effects/...` asset namespace inside string
+ * literals only (comments left untouched).
+ */
+export function rewriteEffectsSpritePaths(text: string): string {
+  const masked = maskLuaCode(text);
+  return text.replace(
+    /(["'])wf-lib\/effects\/sprites\/px_effects\/([^"']+)\1/g,
+    (whole, quote: string, tail: string, offset: number) =>
+      masked[offset] === quote ? `${quote}wf-lib/px/sprites/px_effects/${tail}${quote}` : whole,
+  );
 }
 
 /**

@@ -16,11 +16,6 @@ import {
   WFWS_SWING_LUA,
   WFWS_TRAIL_LUA,
 } from '../data/wfwsSdk';
-import {
-  EFFECTS_SDK_FILES,
-  EFFECTS_SDK_MOD_TOML,
-  EFFECTS_SDK_SHEETS,
-} from '../data/effectsSdk';
 import { singleWeaponPack } from './luaGenerator';
 import { emitPackFiles, type PackLibraries } from './packExporter';
 
@@ -30,12 +25,16 @@ export {
   weaponBundlePart,
   type BundleFileContent,
   type PackLibraries,
-  type PackLibrary,
   type WeaponBundlePart,
   type WfwsLibraries,
 } from './packExporter';
 
-/** The library bundles web exports ship: `wfws.sdk` and `effects.sdk`. */
+/**
+ * The library bundle web exports ship (`wf-lib/wfws_sdk/`).
+ * Effects libraries live in WormBench's `wf.sdk` (`Mods/wf-lib/sdk/`) and are
+ * never bundled here, because shipping `effects_sdk` alongside `dependencies = ["wf.sdk"]`
+ * triggers ambiguous library export errors at load.
+ */
 const LIBRARIES: PackLibraries = {
   wfws: {
     modToml: WFWS_SDK_MOD_TOML,
@@ -46,11 +45,6 @@ const LIBRARIES: PackLibraries = {
     trailLua: WFWS_TRAIL_LUA,
     sheets: WFWS_SDK_SHEETS,
   },
-  effects: {
-    modToml: EFFECTS_SDK_MOD_TOML,
-    files: EFFECTS_SDK_FILES,
-    sheets: EFFECTS_SDK_SHEETS,
-  },
 };
 
 /** True when running inside the Tauri desktop executable rather than a browser. */
@@ -59,15 +53,15 @@ export function isDesktopBuild(): boolean {
 }
 
 /**
- * Web exports bundle `wf-lib/wfws_sdk/` and `wf-lib/effects_sdk/` so browser
- * downloads stay self-contained. Tauri desktop EXE exports omit `wf-lib/` so
- * older local executables do not overwrite newer installed or server SDKs.
+ * Web exports bundle `wf-lib/wfws_sdk/` so browser downloads stay
+ * self-contained. Tauri desktop EXE exports omit `wf-lib/` so older local
+ * executables do not overwrite newer installed or server SDKs.
  */
 export function shouldBundleSdks(): boolean {
   return !isDesktopBuild();
 }
 
-/** The effects SDK's own sheets, fetched from `spec/` at export time. */
+/** The `wfws.sdk` sheets, fetched from `spec/` at export time. */
 async function fetchBytes(url: string): Promise<Uint8Array | null> {
   try {
     const response = await fetch(url);

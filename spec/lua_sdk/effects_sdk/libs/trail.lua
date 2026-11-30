@@ -14,20 +14,20 @@ trail.MODE, trail.WAVE_FREQ, trail.WAVE_SPEED = "electric", 2.2, 0.28
 trail.R, trail.G, trail.B = 255, 255, 255
 -- nil -> `wa.depth.OBJECTS`, resolved inside a game frame.
 trail.DEPTH = nil
-trail.BEAM = "wf-lib/effects/sprites/px_effects/beam.png"
-trail.GLOW = "wf-lib/effects/sprites/px_effects/beam_glow.png"
+trail.BEAM = "wf-lib/px/sprites/px_effects/beam.png"
+trail.GLOW = "wf-lib/px/sprites/px_effects/beam_glow.png"
 trail.STYLES = {
   classic = {
-    beam = "wf-lib/effects/sprites/px_effects/beam.png",
-    glow = "wf-lib/effects/sprites/px_effects/beam_glow.png",
+    beam = "wf-lib/px/sprites/px_effects/beam.png",
+    glow = "wf-lib/px/sprites/px_effects/beam_glow.png",
   },
   soft = {
-    beam = "wf-lib/effects/sprites/px_effects/beam_soft.png",
-    glow = "wf-lib/effects/sprites/px_effects/beam_glow_soft.png",
+    beam = "wf-lib/px/sprites/px_effects/beam_soft.png",
+    glow = "wf-lib/px/sprites/px_effects/beam_glow_soft.png",
   },
   plasma = {
-    beam = "wf-lib/effects/sprites/px_effects/beam_plasma.png",
-    glow = "wf-lib/effects/sprites/px_effects/beam_glow_plasma.png",
+    beam = "wf-lib/px/sprites/px_effects/beam_plasma.png",
+    glow = "wf-lib/px/sprites/px_effects/beam_glow_plasma.png",
   },
 }
 

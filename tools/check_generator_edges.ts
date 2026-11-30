@@ -2148,14 +2148,15 @@ local afterHook = 42`;
   const ibLua = generateLuaCode(impactBurstBeam);
   const ibDeps = autoDependenciesForProject(impactBurstBeam).map((d) => d.id);
   check(
-    'beam impactBurst emits on_impact fx.burst with spin_star/pulse/soft, claims fx.STAR + soft sheets, and adds effects.sdk dep',
+    'beam impactBurst emits on_impact fx.burst with spin_star/pulse/soft, claims fx.STAR + soft sheets in wf-lib/px, and adds wf.sdk dep',
     ibLua.includes('on_impact = function(ex, ey, w) fx.burst{') &&
       ibLua.includes('shape = "spin_star"') &&
       ibLua.includes('style = "soft"') &&
       ibLua.includes('at = 10, mode = "pulse"') &&
       ibLua.includes('fx.STAR') &&
-      ibLua.includes('beam_soft.png') &&
-      ibDeps.includes('effects.sdk'),
+      ibLua.includes('"wf-lib/px/sprites/px_effects/beam_soft.png"') &&
+      ibDeps.includes('wf.sdk') &&
+      !ibDeps.includes('effects.sdk'),
     ibLua,
   );
 
@@ -2674,14 +2675,16 @@ local afterHook = 42`;
   const beamFxBurstDeps = autoDependenciesForProject(beamFxBurstProj).map((d) => d.id);
   const beamFxBurstParsed = await parseFeatures(beamFxBurstLua);
   check(
-    'beam explosionEffect mode="effect" emits full fx.burst + wa.fire.spawn, claims fx.STAR + effects.sdk, and round-trips into project.explosionEffect',
+    'beam explosionEffect mode="effect" emits full fx.burst + wa.fire.spawn, claims fx.STAR + wf.sdk, and round-trips into project.explosionEffect',
     beamFxBurstLua.includes('fx.burst{') &&
       beamFxBurstLua.includes('thickness = 6,') &&
       beamFxBurstLua.includes('duration = 24,') &&
       beamFxBurstLua.includes('wa.fire.spawn(') &&
       beamFxBurstLua.includes('fx.STAR') &&
+      beamFxBurstLua.includes('"wf-lib/px/sprites/px_effects/beam_soft.png"') &&
       !beamFxBurstLua.includes('custom_explosion') &&
-      beamFxBurstDeps.includes('effects.sdk') &&
+      beamFxBurstDeps.includes('wf.sdk') &&
+      !beamFxBurstDeps.includes('effects.sdk') &&
       beamFxBurstParsed.project.explosionEffect?.enabled === true &&
       beamFxBurstParsed.project.explosionEffect?.mode === 'effect' &&
       beamFxBurstParsed.project.explosionEffect?.radius === 46 &&
@@ -2727,7 +2730,7 @@ local afterHook = 42`;
   const beamFxBlastDeps = autoDependenciesForProject(beamFxBlastProj).map((d) => d.id);
   const beamFxBlastParsed = await parseFeatures(beamFxBlastLua);
   check(
-    'beam explosionEffect mode="blast" emits blast.explode + zap + taze_mine + poison + px.electric + effects.sdk and round-trips',
+    'beam explosionEffect mode="blast" emits blast.explode + zap + taze_mine + poison + px.electric + wf.sdk and round-trips',
     beamFxBlastLua.includes('local blast = require("wf-lib/effects/custom_explosion")') &&
       beamFxBlastLua.includes('blast.explode{') &&
       beamFxBlastLua.includes('damage = 42,') &&
@@ -2736,7 +2739,8 @@ local afterHook = 42`;
       beamFxBlastLua.includes('poison = 3,') &&
       beamFxBlastLua.includes('zap.set_message_electric(') &&
       beamFxBlastLua.includes('on_taze_mine = function(m, w) taze_mine.taze(') &&
-      beamFxBlastDeps.includes('effects.sdk') &&
+      beamFxBlastDeps.includes('wf.sdk') &&
+      !beamFxBlastDeps.includes('effects.sdk') &&
       beamFxBlastDeps.includes('px.electric') &&
       beamFxBlastParsed.project.explosionEffect?.enabled === true &&
       beamFxBlastParsed.project.explosionEffect?.mode === 'blast' &&
@@ -3017,7 +3021,7 @@ local afterHook = 42`;
 
 // ---- Muzzle flash FX (`particles` & `explosion` modes, auto triggers) ----
 {
-  // 1. Built-in orb (`wfws.sdk` only, no `effects.sdk`, instant gun fires on press).
+  // 1. Built-in orb (`wfws.sdk` only, no `wf.sdk`, instant gun fires on press).
   const gun = makeProject({
     id: 'wfws.muzzle.orb',
     based_on: 'stock.shotgun',
@@ -3038,8 +3042,9 @@ local afterHook = 42`;
   const gunLua = generateLuaCode(gun);
   const gunDeps = autoDependenciesForProject(gun).map((d) => d.id);
   check(
-    'muzzle particles orb uses wfws.sdk only without effects.sdk or unused trail local',
+    'muzzle particles orb uses wfws.sdk only without wf.sdk or unused trail local',
     gunDeps.includes('wfws.sdk') &&
+      !gunDeps.includes('wf.sdk') &&
       !gunDeps.includes('effects.sdk') &&
       gunLua.includes('local particle = require("wf-lib/wfws_trail")') &&
       !gunLua.includes('local trail = require(') &&
@@ -3050,7 +3055,7 @@ local afterHook = 42`;
     gunLua,
   );
 
-  // 2. Built-in effects.sdk sheet (`spark`): requires px_effects + claims fx.SPARK, without fx.install or unused trail.
+  // 2. Built-in wf.sdk sheet (`spark`): requires px_effects + claims fx.SPARK, without fx.install or unused trail.
   const sparkGun = makeProject({
     ...gun,
     id: 'wfws.muzzle.spark',
@@ -3067,14 +3072,42 @@ local afterHook = 42`;
   const sparkLua = generateLuaCode(sparkGun);
   const sparkDeps = autoDependenciesForProject(sparkGun).map((d) => d.id);
   check(
-    'muzzle spark requires px_effects for fx.SPARK without emitting unused trail local or fx.install',
-    sparkDeps.includes('effects.sdk') &&
+    'muzzle spark requires px_effects for fx.SPARK and wf.sdk without emitting unused trail local or fx.install',
+    sparkDeps.includes('wf.sdk') &&
+      !sparkDeps.includes('effects.sdk') &&
       sparkLua.includes('local fx = require("wf-lib/effects/px_effects")') &&
       !sparkLua.includes('local trail = require(') &&
       !sparkLua.includes('fx.install{') &&
       sparkLua.includes('sheet = fx.SPARK') &&
       sparkLua.includes('sprites = { fx.SPARK }'),
     sparkLua,
+  );
+
+  // Legacy extraDependencies: ['effects.sdk'] normalizes cleanly to wf.sdk without duplicating or emitting effects.sdk.
+  const legacyToml = generateModToml(
+    makeProject({
+      extraDependencies: ['effects.sdk'],
+      ribbonTrail: { ...DEFAULT_FLIGHT_TRAIL, enabled: true, style: 'plasma' } as never,
+    }),
+  );
+  const legacyPlasma = generateModToml(
+    makeProject({
+      extraDependencies: ['effects.sdk', 'wf.sdk'],
+      explosionEffect: { ...DEFAULT_EXPLOSION_EFFECT, enabled: true, style: 'plasma' },
+    }),
+  );
+  const legacyPlasmaLua = generateLuaCode(
+    makeProject({
+      explosionEffect: { ...DEFAULT_EXPLOSION_EFFECT, enabled: true, style: 'plasma' },
+    }),
+  );
+  check(
+    'legacy extraDependencies effects.sdk normalizes to wf.sdk and plasma style claims wf-lib/px/sprites/px_effects',
+    legacyToml.includes('dependencies = ["wf.sdk"]') &&
+      legacyPlasma.includes('dependencies = ["wf.sdk"]') &&
+      !legacyPlasma.includes('effects.sdk') &&
+      legacyPlasmaLua.includes('"wf-lib/px/sprites/px_effects/beam_plasma.png"'),
+    `${legacyPlasma}\n---\n${legacyPlasmaLua}`,
   );
 
   // 3. Custom PNG sheet declares [sprites] in mod.toml and claims gpu_prefix = "sprites/".
@@ -3124,7 +3157,7 @@ local afterHook = 42`;
     grenadeLua,
   );
 
-  // 5. Explosion burst mode (`effects.sdk` `fx.burst`) without MUZZLE_POOL.
+  // 5. Explosion burst mode (`wf.sdk` `fx.burst`) without MUZZLE_POOL.
   const expGun = makeProject({
     ...gun,
     id: 'wfws.muzzle.boom',
@@ -3137,7 +3170,7 @@ local afterHook = 42`;
   });
   const expLua = generateLuaCode(expGun);
   check(
-    'muzzle explosion burst emits muzzle_burst + fx.install + effects.sdk claims',
+    'muzzle explosion burst emits muzzle_burst + fx.install + wf.sdk claims',
     expLua.includes('local trail = require("wf-lib/effects/trail")') &&
       expLua.includes('local fx = require("wf-lib/effects/px_effects")') &&
       expLua.includes('local function muzzle_burst(mx, my)') &&

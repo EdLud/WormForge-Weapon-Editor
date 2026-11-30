@@ -134,7 +134,7 @@ export function visibleRecordTabs(
       {
         id: 'beam_explosion',
         label: 'Impact Explosion',
-        hint: 'Full effects.sdk burst and custom_explosion blast spawned at beam impact',
+        hint: 'Full wf.sdk burst and custom_explosion blast spawned at beam impact',
         icon: Flame,
       },
       { id: 'callbacks', label: 'Lua Script', hint: 'Custom game event hooks', icon: Code2 },

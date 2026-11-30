@@ -1121,7 +1121,7 @@ export type MuzzleParticleArtId =
   | 'cloud'
   | 'custom';
 
-/** Visual-only `effects.sdk` `fx.burst` configuration for muzzle blasts. */
+/** Visual-only `wf.sdk` `fx.burst` configuration for muzzle blasts. */
 export interface MuzzleBurstConfig {
   preset: string;
   radius: number;
@@ -1151,7 +1151,7 @@ export interface MuzzleBurstConfig {
 
 /**
  * Spacebar / firing muzzle FX spawned at the worm's barrel tip: either
- * directional particle bursts (`wfws_trail`) or an `effects.sdk` `fx.burst`.
+ * directional particle bursts (`wfws_trail`) or a `wf.sdk` `fx.burst`.
  */
 export interface MuzzleFlashConfig {
   enabled: boolean;
@@ -1201,7 +1201,7 @@ export interface MuzzleFlashConfig {
   depth: FlightTrailDepth;
   maxParticles: number;
 
-  /** Mode 2: `effects.sdk` visual explosion burst (`fx.burst`). */
+  /** Mode 2: `wf.sdk` visual explosion burst (`fx.burst`). */
   burst: MuzzleBurstConfig;
 }
 
@@ -1774,7 +1774,7 @@ export interface BeamTargetsConfig {
  * `wf-lib/wfws_firing`'s `firing.beam(ev, BEAM)`: hitscan or progressive ray /
  * cone beam weapon backed by a silent zeroed gun record (`fires.subtype = 8`).
  * Self-contained sheets (`beam.png` / `beam_glow.png`) ship inside the weapon
- * folder so beam weapons require only `wfws.sdk` (no `effects.sdk`).
+ * folder so beam weapons require only `wfws.sdk` (no `wf.sdk`).
  */
 export interface BeamConfig {
   enabled: boolean;
@@ -1896,7 +1896,7 @@ export interface BeamConfig {
   impactSound: AirstrikeSoundSpec;
   /** Custom visual beam & muzzle orb drawn during the pre-fire buffer. */
   preBuffer?: BeamPreBufferConfig;
-  /** Optional `effects.sdk` burst (ring, star, or spinning star) triggered at beam impact. */
+  /** Optional `wf.sdk` burst (ring, star, or spinning star) triggered at beam impact. */
   impactBurst?: BeamImpactBurstConfig;
 }
 

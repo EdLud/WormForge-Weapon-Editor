@@ -1240,7 +1240,7 @@ export const BeamCard: React.FC<BeamCardProps> = ({
               )}
             </div>
 
-            {/* Impact Explosion Spawner (`effects.sdk` / `custom_explosion`) */}
+            {/* Impact Explosion Spawner (`wf.sdk` `wf-lib/effects/custom_explosion`) */}
             {(() => {
               const expFx: ExplosionEffectConfig =
                 project.explosionEffect ?? DEFAULT_EXPLOSION_EFFECT;

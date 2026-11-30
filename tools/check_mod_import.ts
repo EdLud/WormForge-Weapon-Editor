@@ -1368,11 +1368,12 @@ return {
     'the emitter block is missing from the regenerated Lua, or it claimed on_fire (which replaces WA\'s shot)',
   );
   check(
-    'WF 56: the emitter carries effects.sdk',
-    /dependencies = \[[^\]]*"effects\.sdk"/.test(
-      generateModToml(fullProject(emitterWeapon, 'WF 56 Emitter Ring')),
-    ),
-    'effects.sdk is not in the manifest',
+    'WF 56: the emitter carries wf.sdk (and not effects.sdk)',
+    (() => {
+      const toml = generateModToml(fullProject(emitterWeapon, 'WF 56 Emitter Ring'));
+      return /dependencies = \[[^\]]*"wf\.sdk"/.test(toml) && !toml.includes('"effects.sdk"');
+    })(),
+    'wf.sdk missing or effects.sdk still emitted',
   );
   // WF 57 and WF 58: the code the two pack weapons were written to carry.
   const hurtWeapon = project('WF 57 Carried Hurt')!;
@@ -1965,11 +1966,14 @@ return {
   if (poW) {
     const imp = await importBundleWeapon(poW, poFiles);
     const carriedExplode = imp.project.carriedLua?.hooks?.find((h) => h.key === 'on_explode')?.text ?? '';
+    const poToml = generateModToml(fullProject(imp.project as WeaponProject, 'Pierce Overlay'));
     check(
-      'stamp_hit zap does not flip fx.burst overlay damageType to electric and masked stamp_clear keeps custom body',
+      'stamp_hit zap does not flip fx.burst overlay damageType to electric, masked stamp_clear keeps custom body, and legacy effects.sdk re-exports as wf.sdk',
       imp.project.explosionEffect?.damageType === 'blast' &&
-        carriedExplode.includes('wa.log("keep_custom")'),
-      `${imp.project.explosionEffect?.damageType} | ${carriedExplode}`,
+        carriedExplode.includes('wa.log("keep_custom")') &&
+        poToml.includes('"wf.sdk"') &&
+        !poToml.includes('"effects.sdk"'),
+      `${imp.project.explosionEffect?.damageType} | ${carriedExplode} | ${poToml}`,
     );
   }
   const customZapFiles: ModFile[] = [

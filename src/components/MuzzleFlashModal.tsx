@@ -189,7 +189,7 @@ export const MuzzleFlashModal: React.FC<MuzzleFlashModalProps> = ({
     setTestFacingRight(facingRight);
   }, [open, aimIdx, facingRight]);
 
-  // Preload effects.sdk sheets + spark strip when modal opens.
+  // Preload wf.sdk sheets + spark strip when modal opens.
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
@@ -509,7 +509,7 @@ export const MuzzleFlashModal: React.FC<MuzzleFlashModalProps> = ({
                 Muzzle Flash & Firing Particles
               </h2>
               <span className="rounded border border-stone-300 bg-white px-1.5 py-0.5 font-mono text-[10px] text-stone-500 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-400">
-                {mf.mode === 'explosion' ? 'effects.sdk fx.burst' : 'wfws_trail + wa.draw.brush'}
+                {mf.mode === 'explosion' ? 'wf.sdk fx.burst' : 'wfws_trail + wa.draw.brush'}
               </span>
               {(mf.mode === 'particles' && (mf.art === 'custom' || mf.art === 'puff')) && (
                 <span className="rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 font-mono text-[10px] text-sky-700 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300">
@@ -518,7 +518,7 @@ export const MuzzleFlashModal: React.FC<MuzzleFlashModalProps> = ({
               )}
             </div>
             <p className="mt-0.5 text-[11px] text-stone-500 dark:text-stone-400">
-              Spawns particles or an effects.sdk shockwave directly from the gun tip on Spacebar or fire.
+              Spawns particles or a wf.sdk shockwave directly from the gun tip on Spacebar or fire.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -548,7 +548,7 @@ export const MuzzleFlashModal: React.FC<MuzzleFlashModalProps> = ({
             {(
               [
                 { id: 'particles', label: 'Custom Particles', icon: Sparkles },
-                { id: 'explosion', label: 'Explosion Burst (effects.sdk)', icon: Zap },
+                { id: 'explosion', label: 'Explosion Burst (wf.sdk)', icon: Zap },
               ] as const
             ).map((opt) => {
               const Icon = opt.icon;
@@ -766,7 +766,7 @@ export const MuzzleFlashModal: React.FC<MuzzleFlashModalProps> = ({
                     </span>
                     {muzzleArtNeedsEffectsSdk(mf.art) && (
                       <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                        uses effects.sdk
+                        uses wf.sdk
                       </span>
                     )}
                   </div>
@@ -1252,7 +1252,7 @@ export const MuzzleFlashModal: React.FC<MuzzleFlashModalProps> = ({
                 <div>
                   <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-stone-500 dark:text-stone-400">
                     <Zap className="h-3.5 w-3.5" />
-                    Explosion Burst Presets (effects.sdk)
+                    Explosion Burst Presets (wf.sdk)
                   </div>
                   <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
                     {MUZZLE_BURST_PRESETS.map((preset) => (

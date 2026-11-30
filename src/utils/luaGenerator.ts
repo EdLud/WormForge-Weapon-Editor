@@ -4092,11 +4092,11 @@ export function generateLuaCode(project: WeaponProject): string {
   }
   const claimEffectsStyle = (style?: string) => {
     if (style === 'soft') {
-      claimSdkSheet('"wf-lib/effects/sprites/px_effects/beam_soft.png"');
-      claimSdkSheet('"wf-lib/effects/sprites/px_effects/beam_glow_soft.png"');
+      claimSdkSheet('"wf-lib/px/sprites/px_effects/beam_soft.png"');
+      claimSdkSheet('"wf-lib/px/sprites/px_effects/beam_glow_soft.png"');
     } else if (style === 'plasma') {
-      claimSdkSheet('"wf-lib/effects/sprites/px_effects/beam_plasma.png"');
-      claimSdkSheet('"wf-lib/effects/sprites/px_effects/beam_glow_plasma.png"');
+      claimSdkSheet('"wf-lib/px/sprites/px_effects/beam_plasma.png"');
+      claimSdkSheet('"wf-lib/px/sprites/px_effects/beam_glow_plasma.png"');
     }
   };
   if (usesRibbonTrail) claimEffectsStyle(ribbonTrail?.style);
@@ -7015,11 +7015,11 @@ export function autoDependenciesForProject(
     });
   }
   if (usesAirstrike) out.push({ id: 'wfws.sdk', reason: 'airstrike takeover' });
-  if (usesRibbonTrail) out.push({ id: 'effects.sdk', reason: 'ribbon trail' });
-  if (usesAirstrikeStrafeTrail) out.push({ id: 'effects.sdk', reason: 'airstrike strafe trail' });
-  if (usesPlaneCrashFx) out.push({ id: 'effects.sdk', reason: 'plane crash burst' });
-  if (usesExplosionEffect) out.push({ id: 'effects.sdk', reason: 'explosion burst' });
-  if (usesEmitter) out.push({ id: 'effects.sdk', reason: 'emitter' });
+  if (usesRibbonTrail) out.push({ id: 'wf.sdk', reason: 'ribbon trail' });
+  if (usesAirstrikeStrafeTrail) out.push({ id: 'wf.sdk', reason: 'airstrike strafe trail' });
+  if (usesPlaneCrashFx) out.push({ id: 'wf.sdk', reason: 'plane crash burst' });
+  if (usesExplosionEffect) out.push({ id: 'wf.sdk', reason: 'explosion burst' });
+  if (usesEmitter) out.push({ id: 'wf.sdk', reason: 'emitter' });
   if (usesElectricBlast) out.push({ id: 'px.electric', reason: 'electric blast taze' });
   if (usesElectricImpact) out.push({ id: 'px.electric', reason: 'electrical pierce taze' });
   if (usesElectricMelee) out.push({ id: 'px.electric', reason: 'electrical melee strike' });
@@ -7032,8 +7032,8 @@ export function autoDependenciesForProject(
   const usesLegacyBeamImpactBurst =
     usesBeam && !usesBeamExplosion && beamUsesImpactBurst(project);
   if (usesBeam) out.push({ id: 'wfws.sdk', reason: 'beam weapon' });
-  if (usesBeamExplosion) out.push({ id: 'effects.sdk', reason: 'beam impact explosion' });
-  if (usesLegacyBeamImpactBurst) out.push({ id: 'effects.sdk', reason: 'beam impact burst' });
+  if (usesBeamExplosion) out.push({ id: 'wf.sdk', reason: 'beam impact explosion' });
+  if (usesLegacyBeamImpactBurst) out.push({ id: 'wf.sdk', reason: 'beam impact burst' });
   if (usesElectricBeam) out.push({ id: 'px.electric', reason: 'electric beam taze' });
   if (usesElectricBeamExplosion) out.push({ id: 'px.electric', reason: 'beam impact electric taze' });
   if (usesFireSequence) out.push({ id: 'wfws.sdk', reason: 'firing engine & burst' });
@@ -7042,7 +7042,7 @@ export function autoDependenciesForProject(
     if (muzzleFlashUsesEffectsSdk(project)) {
       const mf = mergeMuzzleFlashConfig(project.muzzleFlash);
       out.push({
-        id: 'effects.sdk',
+        id: 'wf.sdk',
         reason: mf.mode === 'explosion' ? 'muzzle explosion burst' : 'muzzle particle sheet',
       });
     }
@@ -7081,8 +7081,10 @@ export function weaponManifestPart(project: WeaponProject): WeaponManifestPart {
   }
   // Extra library bundles the author asked for (they may be used from the
   // custom Lua snippet, or by a component this editor does not model).
+  // Any legacy `effects.sdk` entry migrates to `wf.sdk` (0.4.0+ carries effects).
   for (const dependency of project.extraDependencies || []) {
-    const id = (dependency || '').trim();
+    const rawId = (dependency || '').trim();
+    const id = rawId === 'effects.sdk' ? 'wf.sdk' : rawId;
     if (id && !dependencies.includes(id)) dependencies.push(id);
   }
   const modIcon = project.customIconFile ? `sprites/${modFolder}/icon.png` : undefined;

@@ -1338,15 +1338,6 @@ const DECLARED_HOLD = /\[sprites\."[^"]*\/hold\.png"\]/g;
       ...WFWS_LIBS,
       trailLua: readFileSync('spec/lua_sdk/wfws_sdk/lib/wfws_trail.lua', 'utf8'),
     },
-    effects: {
-      modToml: readFileSync('spec/lua_sdk/effects_sdk/mod.toml', 'utf8'),
-      files: [
-        { path: 'wf-lib/effects_sdk/libs/px_effects.lua', text: readFileSync('spec/lua_sdk/effects_sdk/libs/px_effects.lua', 'utf8') },
-        { path: 'wf-lib/effects_sdk/libs/trail.lua', text: readFileSync('spec/lua_sdk/effects_sdk/libs/trail.lua', 'utf8') },
-        { path: 'wf-lib/effects_sdk/libs/custom_explosion.lua', text: readFileSync('spec/lua_sdk/effects_sdk/libs/custom_explosion.lua', 'utf8') },
-      ],
-      sheets: [],
-    },
   };
   const muzzlePackFiles = await emitPackFiles(muzzlePack, muzzleLibs, fetchLocalBytes);
   validateBundle(
@@ -1362,8 +1353,9 @@ const DECLARED_HOLD = /\[sprites\."[^"]*\/hold\.png"\]/g;
     [...muzzlePackFiles.keys()].join(', '),
   );
 
-  // Tauri desktop EXE exports omit `wf-lib/wfws_sdk/` and `wf-lib/effects_sdk/` (`libraries = {}`),
-  // while keeping `dependencies = ["wfws.sdk", "effects.sdk"]` in `mod.toml` and passing validation.
+  // Web exports include `wf-lib/wfws_sdk/` and never bundle `wf-lib/effects_sdk/`
+  // (effects live in `wf.sdk` 0.4.0+); desktop EXE exports (`libraries = {}`) omit
+  // all `wf-lib/` paths while keeping `dependencies = ["wfws.sdk", "wf.sdk"]`.
   const sdkDepsPack: PackProject = {
     ...pack([
       bareProject({
@@ -1381,23 +1373,28 @@ const DECLARED_HOLD = /\[sprites\."[^"]*\/hold\.png"\]/g;
   };
   const webExportFiles = await emitPackFiles(sdkDepsPack, muzzleLibs, fetchLocalBytes);
   const desktopExportFiles = await emitPackFiles(sdkDepsPack, {}, fetchLocalBytes);
+  const webModToml = String(webExportFiles.get('sdkpack/mod.toml') ?? '');
   const desktopModToml = String(desktopExportFiles.get('sdkpack/mod.toml') ?? '');
   const desktopKeys = [...desktopExportFiles.keys()];
   const webKeys = [...webExportFiles.keys()];
   ok(
-    'web export includes wf-lib/wfws_sdk and wf-lib/effects_sdk alongside bundle',
+    'web export includes wf-lib/wfws_sdk, never bundles wf-lib/effects_sdk, and depends on wf.sdk',
     webKeys.some((k) => k.startsWith('wf-lib/wfws_sdk/')) &&
-      webKeys.some((k) => k.startsWith('wf-lib/effects_sdk/')) &&
-      webExportFiles.has('sdkpack/mod.toml'),
+      !webKeys.some((k) => k.startsWith('wf-lib/effects_sdk/')) &&
+      webExportFiles.has('sdkpack/mod.toml') &&
+      webModToml.includes('"wfws.sdk"') &&
+      webModToml.includes('"wf.sdk"') &&
+      !webModToml.includes('"effects.sdk"'),
     webKeys.join(', '),
   );
   ok(
-    'desktop export ({}) omits all wf-lib/ files while keeping mod.toml SDK dependencies',
+    'desktop export ({}) omits all wf-lib/ files while keeping mod.toml wfws.sdk + wf.sdk dependencies',
     !desktopKeys.some((k) => k.startsWith('wf-lib/')) &&
       desktopExportFiles.has('sdkpack/mod.toml') &&
       desktopExportFiles.has('sdkpack/weapons/alpha.lua') &&
       desktopModToml.includes('"wfws.sdk"') &&
-      desktopModToml.includes('"effects.sdk"'),
+      desktopModToml.includes('"wf.sdk"') &&
+      !desktopModToml.includes('"effects.sdk"'),
     `${desktopModToml} | keys=${desktopKeys.join(', ')}`,
   );
 }

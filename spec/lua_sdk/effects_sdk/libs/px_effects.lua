@@ -4,10 +4,10 @@ local trail = require("wf-lib/effects/trail")
 
 local fx = {}
 
-fx.SPARK = "wf-lib/effects/sprites/px_effects/spark"
-fx.BLOB = "wf-lib/effects/sprites/px_effects/glow.png"
-fx.STAR = "wf-lib/effects/sprites/px_effects/star.png"
-fx.SMOKE = "wf-lib/effects/sprites/px_effects/cloud.png"
+fx.SPARK = "wf-lib/px/sprites/px_effects/spark"
+fx.BLOB = "wf-lib/px/sprites/px_effects/glow.png"
+fx.STAR = "wf-lib/px/sprites/px_effects/star.png"
+fx.SMOKE = "wf-lib/px/sprites/px_effects/cloud.png"
 fx.STYLES = trail.STYLES
 
 fx.PRESETS = {
