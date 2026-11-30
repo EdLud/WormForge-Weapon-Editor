@@ -1,7 +1,7 @@
 /**
  * Poison is not a WA hit kind. It is a dose on the worm (`worm:poison(n)`),
  * applied after the damage and paid out as nonlethal health at turn
- * boundaries (`spec/lua_sdk/verbs.md`). The editor stores it as a plain
+ * boundaries (`spec/lua_sdk/reference/verbs.md`). The editor stores it as a plain
  * number: `0` is off, `1..10` is the dose.
  */
 export const POISON_DEFAULT = 2;

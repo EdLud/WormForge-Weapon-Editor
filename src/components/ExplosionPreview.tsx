@@ -19,7 +19,7 @@ import frozenWormSrc from '../../spec/wicestnd.png';
  */
 const TICK_MS = 20; // WA's game frame is 20 ms.
 
-/** The SDK's sheets, copied from `spec/lua_sdk/effects_sdk/sprites/px_effects/`. */
+/** The SDK's sheets, copied from `spec/lua_sdk/wf_sdk/sprites/px_effects/`. */
 const SHEETS = {
   beam: assetUrl('assets/effects/beam.png'),
   glow: assetUrl('assets/effects/beam_glow.png'),

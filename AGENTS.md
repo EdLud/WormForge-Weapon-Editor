@@ -24,18 +24,9 @@ React 19 + TypeScript + Tailwind v4 editor for **WormBench 1.0 RC3 / Lua API 5**
 
 ```text
 src/
-├─ App.tsx                   # PackProject state, activeIndex, theme, hotkeys, shell
-├─ components/
-│  ├─ Sidebar.tsx / PackRail.tsx   # nav + mobile bar + multi-weapon bundle rail
-│  ├─ WeaponSettings.tsx / PackSettingsCard.tsx # loadout, donor/slot, bundle identity
-│  ├─ RecordEditor.tsx / CarriedLuaPanel.tsx / LuaPreviewModal.tsx / TooltipTap.tsx
-│  ├─ BeamCard.tsx / BeamPreBufferCard.tsx / BeamPreview.tsx / Airstrike{Card,Preview}.tsx
-│  ├─ FireSequenceCard.tsx / MeleeCard.tsx / HoldPreview.tsx / TerrainStampCard.tsx
-│  ├─ EffectsWorkspace.tsx / EffectsCards.tsx / ExplosionPreview.tsx / RibbonTrailPreview.tsx
-│  ├─ EmitterCard.tsx / EmitterPreview.tsx / PoisonDoseField.tsx / StockSpriteInput.tsx
-│  ├─ PackSpriteUpload.tsx / SheetFrameWarning.tsx / BundleDependencies.tsx
-│  └─ WepImportModal.tsx / ModBrowserModal.tsx / PxlLibraryModal.tsx / PxlPickerModal.tsx
-├─ data/                     # schemas, stockWeapons/Donors, SDKs, presets, luaHooks
+├─ App.tsx                 # PackProject state, activeIndex, theme, hotkeys, shell
+├─ components/             # Sidebar, PackRail, WeaponSettings, PackSettingsCard, RecordEditor, CarriedLuaPanel, LuaPreviewModal, TooltipTap, Beam/Airstrike/FireSequence/Melee/HoldPreview/TerrainStamp/EffectsWorkspace/Emitter/Modals
+├─ data/                   # schemas, stockWeapons/Donors, SDKs, presets, luaHooks
 ├─ types/weapon.ts / pxl.ts
 └─ utils/
    ├─ wepParser.ts / luaGenerator.ts / luaCheck.ts / luaText.ts / api4Migration.ts
@@ -44,10 +35,11 @@ src/
    ├─ modLib/{scan,loadFiles,modToml,luaTable,luaStrings,mapRecord,importFeatures,importWeapon,importPack,splitModule,ownOutput,carryClosure}.ts
    └─ pxl/{readPxl,readWepManifest,readSpriteScripts,loadPxl,importPxlWeapon}.ts
 spec/lua_sdk/
-├─ wfws_sdk/                 # wfws.sdk 1.2.1: sprite_builder, trail, swing, airstrike, firing
-└─ effects_sdk/              # local preview art + Python harness reference (runtime lives in wf.sdk 0.4.0+)
-src-tauri/                   # Tauri v2 desktop app (native Save As)
-tools/                       # check_*.ts, audit_*.ts, gen_test_pack.ts, replay_diag.ts, lua/harness_*.py
+├─ wfws_sdk/               # wfws.sdk 1.2.1: sprite_builder, trail, swing, airstrike, firing (sync -> wf-lib/wfws_sdk/)
+├─ wf_sdk/                 # wf.sdk 0.4.0+ effects/ + sprites/px_effects/ overlay + harness target (sync -> mods/sdk/)
+└─ reference/              # non-synced local API/sample docs (verbs.md, px_sprite_builder.lua, px_fire_seq/)
+src-tauri/                 # Tauri v2 desktop app (native Save As)
+tools/                     # check_*.ts, audit_*.ts, gen_test_pack.ts, replay_diag.ts, lua/harness_*.py
 ```
 
 ---

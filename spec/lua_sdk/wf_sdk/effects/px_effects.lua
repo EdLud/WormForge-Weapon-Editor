@@ -367,8 +367,31 @@ local function draw_arc(st)
 end
 
 local QUAD = { blend = "add", points = { {}, {}, {}, {} } }
-local function draw_quad_at(sprite, x, y, size, color, depth, frame)
+local BRUSHES, BRUSH_FN = {}, nil
+local SMOKE_BUF = {}
+
+local function get_brush(mod, sprite, depth)
+  if not (sprite and wa and wa.draw and wa.draw.brush) then return nil end
+  if BRUSH_FN ~= wa.draw.brush then
+    BRUSHES = {}
+    BRUSH_FN = wa.draw.brush
+  end
+  local key = (mod or wa._mod or "") .. "|" .. sprite .. "|" .. tostring(depth or 0)
+  local cached = BRUSHES[key]
+  if cached ~= nil then return cached or nil end
+  local ok, b = pcall(wa.draw.brush, { sprite = sprite, blend = "add", depth = depth })
+  BRUSHES[key] = ok and b or false
+  return ok and b or nil
+end
+
+local function draw_quad_at(sprite, x, y, size, color, depth, frame, mod)
   if not sprite or not x or not y then return end
+  local brush = get_brush(mod, sprite, depth)
+  if brush then
+    brush:box(x, y, size, size, 0, math.floor(frame or 0), color)
+    return
+  end
+  if not (wa.draw and wa.draw.quad) then return end
   local h = size * 0.5
   local p = QUAD.points
   p[1].x, p[1].y = x - h, y - h
@@ -379,12 +402,18 @@ local function draw_quad_at(sprite, x, y, size, color, depth, frame)
   wa.draw.quad(QUAD)
 end
 
-local function draw_quad_rot(sprite, x, y, size, angle, color, depth, frame)
+local function draw_quad_rot(sprite, x, y, size, angle, color, depth, frame, mod)
   if not sprite or not x or not y then return end
   if not angle or angle == 0 then
-    draw_quad_at(sprite, x, y, size, color, depth, frame)
+    draw_quad_at(sprite, x, y, size, color, depth, frame, mod)
     return
   end
+  local brush = get_brush(mod, sprite, depth)
+  if brush then
+    brush:box(x, y, size, size, angle, math.floor(frame or 0), color)
+    return
+  end
+  if not (wa.draw and wa.draw.quad) then return end
   local h = size * 0.5
   local ca, sa = wa.math.cos(angle), wa.math.sin(angle)
   local ch, sh = ca * h, sa * h
@@ -408,7 +437,7 @@ local function draw_spark(s)
   local size = s.cell * s.size
   local r, g, b = colour_of(s, clock)
   draw_quad_at(s.sprite, s.x, s.y, size, rgb(r, g, b, 1),
-    s.depth or settings.depth.spark, spark_frame(s))
+    s.depth or settings.depth.spark, spark_frame(s), s.mod)
 end
 
 local function draw_glow(g)
@@ -423,7 +452,7 @@ local function draw_glow(g)
   local angle = (g.angle or 0) + (g.shape == "spin_star" and (clock * (g.spin or 0.14)) or 0)
   for _ = 1, g.passes do
     draw_quad_rot(spr, g.x, g.y, size, angle, color,
-      g.depth or settings.depth.glow, 0)
+      g.depth or settings.depth.glow, 0, g.mod)
   end
 end
 
@@ -596,7 +625,7 @@ local function draw_burst(b)
     pass(beam_spr, 2 * (core_half or math.max(b.thickness * env, 1.4)), true)
     pass(glow_spr, glow_w, true)
   end
-  if b.glow and b.glow.shape ~= "none" and wa.draw and wa.draw.quad then
+  if b.glow and b.glow.shape ~= "none" and wa.draw and (wa.draw.brush or wa.draw.quad) then
     local g = b.glow
     local depth = b.depth or settings.depth.burst
     local g_expand = g.expand ~= nil and g.expand or 1.0
@@ -608,9 +637,9 @@ local function draw_burst(b)
     if not b.rainbow and g.r ~= nil and g.g ~= nil and g.b ~= nil then
       gr, gg, gb = g.r, g.g, g.b
     end
-    draw_quad_rot(g_spr, b.x, b.y, g_size, g_rot, rgb(gr, gg, gb, env_draw * 0.9), depth, 0)
+    draw_quad_rot(g_spr, b.x, b.y, g_size, g_rot, rgb(gr, gg, gb, env_draw * 0.9), depth, 0, b.mod)
     if g.inner ~= false then
-      draw_quad_rot(g_spr, b.x, b.y, g_size * 0.5, -g_rot * 1.3, rgb(255, 255, 255, env_draw * 0.8), depth, 0)
+      draw_quad_rot(g_spr, b.x, b.y, g_size * 0.5, -g_rot * 1.3, rgb(255, 255, 255, env_draw * 0.8), depth, 0, b.mod)
     end
   end
 end
@@ -721,13 +750,34 @@ local function update_smoke(sm)
 end
 
 local function draw_smoke(sm)
+  local depth = sm.depth or settings.depth.smoke
+  local brush = sm.brush or get_brush(sm.mod, sm.sprite, depth)
+  if brush then
+    local out = 0
+    for _, p in ipairs(sm.parts) do
+      local f = 1 - p.age / p.life
+      local a = math.floor(255 * f)
+      if a < 0 then a = 0 end
+      local color = (a << 24) | (p.r << 16) | (p.g << 8) | p.b
+      local o = out * 7
+      SMOKE_BUF[o + 1] = p.x
+      SMOKE_BUF[o + 2] = p.y
+      SMOKE_BUF[o + 3] = p.size
+      SMOKE_BUF[o + 4] = p.size
+      SMOKE_BUF[o + 5] = 0
+      SMOKE_BUF[o + 6] = 0
+      SMOKE_BUF[o + 7] = color
+      out = out + 1
+    end
+    if out > 0 then brush:boxes(SMOKE_BUF, out) end
+    return
+  end
   for _, p in ipairs(sm.parts) do
     local f = 1 - p.age / p.life
     local a = math.floor(255 * f)
     if a < 0 then a = 0 end
     local color = (a << 24) | (p.r << 16) | (p.g << 8) | p.b
-    draw_quad_at(sm.sprite, p.x, p.y, p.size, color,
-      sm.depth or settings.depth.smoke, 0)
+    draw_quad_at(sm.sprite, p.x, p.y, p.size, color, depth, 0, sm.mod)
   end
 end
 
@@ -767,10 +817,14 @@ local function make_smoke_parts(sm, o)
 end
 
 local function make_smoke(o)
+  local mod = claimant()
+  local sprite = o.sprite or settings.smoke
+  local depth = o.depth or settings.depth.smoke
   local sm = {
-    mod = claimant(),
+    mod = mod,
     x = o.x or 0, y = o.y or 0, parts = {}, done = false,
-    sprite = o.sprite or settings.smoke, depth = o.depth,
+    sprite = sprite, depth = o.depth,
+    brush = get_brush(mod, sprite, depth),
     rng = new_rng(o),
   }
   if not ensure_driver(o.owner) then return nil end
@@ -1089,11 +1143,13 @@ function fx.emitter(o)
     trail.add(e.trail_key, owner, e.trail)
   end
   if spark then
+    spark.mod = e.mod
     spark.sprite = spark.sprite or settings.spark
     spark.depth = spark.depth or settings.depth.spark
     spark.phase = 0
   end
   if glow then
+    glow.mod = e.mod
     glow.sprite = glow.sprite or settings.blob
     glow.depth = glow.depth or settings.depth.glow
     glow.age = 0

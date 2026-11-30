@@ -52,7 +52,7 @@ const WORM_AIM_SRC = assetUrl('assets/worm/aim.png');
 
 /** The spark is ten 60x60 sheets in the SDK (`cell = 60, frames = 10`). */
 const SPARK_URLS: string[] = Object.entries(
-  import.meta.glob('../../spec/lua_sdk/effects_sdk/sprites/px_effects/spark/frame*.png', {
+  import.meta.glob('../../spec/lua_sdk/wf_sdk/sprites/px_effects/spark/frame*.png', {
     eager: true,
     import: 'default',
   }) as Record<string, string>,

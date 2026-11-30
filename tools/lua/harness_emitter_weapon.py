@@ -20,7 +20,7 @@ from lupa import LuaRuntime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 WEAPON = os.path.join(ROOT, 'test_pack', 'wftest_pack', 'weapons', '56_emitter_ring.lua')
-SDK = os.path.join(ROOT, 'spec', 'lua_sdk', 'effects_sdk', 'libs')
+SDK = os.path.join(ROOT, 'spec', 'lua_sdk', 'wf_sdk', 'effects')
 TRAIL = os.path.join(SDK, 'trail.lua')
 EFFECTS = os.path.join(SDK, 'px_effects.lua')
 

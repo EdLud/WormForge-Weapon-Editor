@@ -33,12 +33,24 @@ local installed_trail = nil
 
 local HALF_PI = math.pi / 2
 
--- Preallocated geometry tables reused across every draw quad (zero per-frame allocs).
+-- Preallocated geometry tables and batch buffer reused across draw frames (zero per-frame allocs).
 local CORNERS = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } }
 local QUAD = {
   points = { { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } },
   blend = "alpha",
 }
+local BOX_BUF = {}
+local OPAQUE = 0xFFFFFFFF
+
+local function make_brush(sheet, depth)
+  if not (sheet and wa and wa.draw and wa.draw.brush) then return nil end
+  local ok, brush = pcall(wa.draw.brush, {
+    sprite = sheet,
+    blend = "alpha",
+    depth = depth,
+  })
+  return ok and brush or nil
+end
 
 -- Preallocated spawner request tables reused on release ticks.
 local LAUNCH_REQ = {
@@ -393,6 +405,7 @@ local function recycle_shot(id)
   shots[id] = nil
   s.seen = nil
   s.trail_lib = nil
+  s.brush = nil
   shot_pool[#shot_pool + 1] = s
 end
 
@@ -438,8 +451,9 @@ local function ensure_hooks()
     end)
   end
 
-  if wa.on.draw and wa.draw and wa.draw.quad then
+  if wa.on.draw and wa.draw and (wa.draw.brush or wa.draw.quad) then
     local function put_quad(sheet, frame_idx, x, y, half, rot, flip, alpha_color, depth)
+      if not (wa.draw and wa.draw.quad) then return end
       local c = wa.math.cos(rot)
       local sn = wa.math.sin(rot)
       QUAD.sprite = sheet
@@ -456,6 +470,12 @@ local function ensure_hooks()
       wa.draw.quad(QUAD)
     end
 
+    local function flush_boxes(brush, count)
+      if brush and count > 0 then
+        pcall(brush.boxes, brush, BOX_BUF, count)
+      end
+    end
+
     wa.on.draw(function()
       local now = wa.world.frame()
       local f = wa.draw.fraction and wa.draw.fraction() or 0
@@ -467,70 +487,123 @@ local function ensure_hooks()
         local old = table.remove(casings, 1)
         casing_pool[#casing_pool + 1] = old
       end
+      local cur_brush = nil
+      local out = 0
       for _, c in ipairs(casings) do
         local age = now - c.born
         if age < c.life then
           local t = age + f
-          local spr = wa.sprites and wa.sprites.key and wa.sprites.key(c.sheet) or c.sheet
-          put_quad(
-            spr,
-            age % c.frames,
-            c.x + c.vx * t,
-            c.y + c.vy * t + c.g * t * (t + 1) / 2,
-            c.half,
-            0,
-            1,
-            nil,
-            opt(c.depth, depth_bg)
-          )
+          local cx = c.x + c.vx * t
+          local cy = c.y + c.vy * t + c.g * t * (t + 1) / 2
+          local frame_idx = math.floor(age % c.frames)
+          if c.brush then
+            if c.brush ~= cur_brush then
+              flush_boxes(cur_brush, out)
+              cur_brush = c.brush
+              out = 0
+            end
+            local o = out * 7
+            local sz = c.half * 2
+            BOX_BUF[o + 1] = cx
+            BOX_BUF[o + 2] = cy
+            BOX_BUF[o + 3] = sz
+            BOX_BUF[o + 4] = sz
+            BOX_BUF[o + 5] = 0
+            BOX_BUF[o + 6] = frame_idx
+            BOX_BUF[o + 7] = OPAQUE
+            out = out + 1
+          else
+            local spr = wa.sprites and wa.sprites.key and wa.sprites.key(c.sheet) or c.sheet
+            put_quad(
+              spr,
+              frame_idx,
+              cx,
+              cy,
+              c.half,
+              0,
+              1,
+              nil,
+              opt(c.depth, depth_bg)
+            )
+          end
         end
       end
+      flush_boxes(cur_brush, out)
 
       -- Active strafe quad projectiles
       local shot_ids = wa.sorted(shots)
+      cur_brush = nil
+      out = 0
       for _, id in ipairs(shot_ids) do
         local r = shots[id]
         if r and r.art_sheet and r.seen and now - r.seen <= 1 then
-          local spr = wa.sprites and wa.sprites.key and wa.sprites.key(r.art_sheet) or r.art_sheet
           local rot = -wa.math.atan(r.vx, r.vy) - math.pi
           local flip = r.vx < 0 and -1 or 1
-          put_quad(
-            spr,
-            now % r.art_frames,
-            r.cx + (r.cx - r.px) * f,
-            r.cy + (r.cy - r.py) * f,
-            r.art_half,
-            rot,
-            flip,
-            nil,
-            opt(r.art_depth, depth_obj - 1)
-          )
+          local sx = r.cx + (r.cx - r.px) * f
+          local sy = r.cy + (r.cy - r.py) * f
+          local frame_idx = math.floor(now % r.art_frames)
+          if r.brush then
+            if r.brush ~= cur_brush then
+              flush_boxes(cur_brush, out)
+              cur_brush = r.brush
+              out = 0
+            end
+            local o = out * 7
+            local sz = r.art_half * 2
+            BOX_BUF[o + 1] = sx
+            BOX_BUF[o + 2] = sy
+            BOX_BUF[o + 3] = sz * flip
+            BOX_BUF[o + 4] = sz
+            BOX_BUF[o + 5] = rot
+            BOX_BUF[o + 6] = frame_idx
+            BOX_BUF[o + 7] = OPAQUE
+            out = out + 1
+          else
+            local spr = wa.sprites and wa.sprites.key and wa.sprites.key(r.art_sheet) or r.art_sheet
+            put_quad(
+              spr,
+              frame_idx,
+              sx,
+              sy,
+              r.art_half,
+              rot,
+              flip,
+              nil,
+              opt(r.art_depth, depth_obj - 1)
+            )
+          end
         end
       end
+      flush_boxes(cur_brush, out)
 
       -- Optional fade-out quad render on plane exit
       local active_keys = wa.sorted(active_strikes)
       for _, wid in ipairs(active_keys) do
         local s = active_strikes[wid]
         if s and s.fade_draw and s.fade_alpha > 0 and s.plane_cfg.sprite then
-          local spr = wa.sprites and wa.sprites.key and wa.sprites.key(s.plane_cfg.sprite) or s.plane_cfg.sprite
           local alpha = math.max(0, math.min(255, math.floor(s.fade_alpha)))
           local col = alpha * 0x1000000 + 0xFFFFFF
           local flip = s.dir
           if s.plane_cfg.facing_flip then flip = -flip end
           local rot = math.rad(s.bank_angle * s.dir)
-          local fidx = strip_frame(s.tick, s.plane_cfg.frames, s.plane_cfg.fps, s.plane_cfg.play)
-          put_quad(
-            spr,
-            fidx,
-            s.x,
-            s.y,
-            32 * s.plane_cfg.scale,
-            rot,
-            flip,
-            col,
-            opt(s.plane_cfg.depth, depth_obj + 2)
-          )
+          local fidx = math.floor(strip_frame(s.tick, s.plane_cfg.frames, s.plane_cfg.fps, s.plane_cfg.play))
+          if s.spec._fade_brush then
+            local sz = 64 * s.plane_cfg.scale
+            pcall(s.spec._fade_brush.box, s.spec._fade_brush, s.x, s.y, sz * flip, sz, rot, fidx, col)
+          else
+            local spr = wa.sprites and wa.sprites.key and wa.sprites.key(s.plane_cfg.sprite) or s.plane_cfg.sprite
+            put_quad(
+              spr,
+              fidx,
+              s.x,
+              s.y,
+              32 * s.plane_cfg.scale,
+              rot,
+              flip,
+              col,
+              opt(s.plane_cfg.depth, depth_obj + 2)
+            )
+          end
         end
       end
     end)
@@ -751,6 +824,7 @@ local function eject_casing(s, sx, sy)
   end
   local rec = table.remove(casing_pool) or {}
   rec.sheet = cas.sheet
+  rec.brush = s.spec._casing_brush
   rec.frames = math.max(1, opt(cas.frames, 16))
   rec.half = opt(cas.half, 30)
   rec.depth = cas.depth
@@ -958,6 +1032,7 @@ local function spawn_one_payload(s, drop_x, drop_y, item_idx)
         sh.steer_frames = st.steer_frames
         sh.hide_sprite = st.art_sheet ~= nil or opt(st.hide_wa_sprite, st.steer_frames > 0)
         sh.art_sheet = st.art_sheet
+        sh.brush = spec._strafe_brush
         sh.art_half = st.art_half
         sh.art_frames = st.art_frames
         sh.art_depth = st.art_depth
@@ -1579,6 +1654,17 @@ function M.install(ctx, spec)
   ensure_hooks()
   local weapon_id = (spec and spec.weapon) or (ctx and ctx.id) or "__default"
   local norm = normalize_spec(weapon_id, spec)
+  local depth_obj = wa and wa.depth and wa.depth.OBJECTS or 0x20000
+  local depth_bg = wa and wa.depth and wa.depth.BEHIND_TERRAIN or 0x10000
+  if norm.strafe.casing and norm.strafe.casing.sheet then
+    norm._casing_brush = make_brush(norm.strafe.casing.sheet, opt(norm.strafe.casing.depth, depth_bg))
+  end
+  if norm.strafe.art_sheet then
+    norm._strafe_brush = make_brush(norm.strafe.art_sheet, opt(norm.strafe.art_depth, depth_obj - 1))
+  end
+  if norm.plane.fade_out_frames > 0 and norm.plane.sprite then
+    norm._fade_brush = make_brush(norm.plane.sprite, opt(norm.plane.depth, depth_obj + 2))
+  end
   registry[weapon_id] = norm
   if sole_weapon_id == nil then
     sole_weapon_id = weapon_id

@@ -53,6 +53,7 @@ FIRES = []
 BULLETS = []
 SOUNDS = []
 QUADS = []
+BRUSH_CALLS = {"box": 0, "boxes": 0}
 TRAIL_ADDS = []
 TRAIL_DROPS = []
 EXPLODES = []
@@ -113,6 +114,8 @@ def py_reset(seed=424242, map_w=1920, water=650, gravity=0.24):
     BULLETS.clear()
     SOUNDS.clear()
     QUADS.clear()
+    BRUSH_CALLS["box"] = 0
+    BRUSH_CALLS["boxes"] = 0
     TRAIL_ADDS.clear()
     TRAIL_DROPS.clear()
     EXPLODES.clear()
@@ -344,6 +347,76 @@ def py_draw_quad(spec):
     QUADS.append(rec)
 
 
+def _brush_corners(x, y, w, h, angle):
+    hw, hh = float(w) / 2.0, float(h) / 2.0
+    ang = float(angle)
+    s, c = (0.0, 1.0) if ang == 0.0 else (math.sin(ang), math.cos(ang))
+    return [
+        (float(x) + dx * c - dy * s, float(y) + dx * s + dy * c)
+        for dx, dy in ((-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh))
+    ]
+
+
+def _is_whole_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def py_draw_brush(spec):
+    sprite = spec["sprite"]
+    if not isinstance(sprite, str) or not sprite:
+        raise ValueError("wa.draw.brush: sprite needs a sheet")
+    blend = spec["blend"]
+    if blend not in (None, "alpha", "add"):
+        raise ValueError(f"wa.draw.brush: blend {blend!r}")
+    depth = spec["depth"] if spec["depth"] is not None else 0x10000
+    def_frame = spec["frame"] if spec["frame"] is not None else 0
+    def_color = spec["color"] if spec["color"] is not None else 0xFFFFFFFF
+
+    def box_fn(_self, x, y, w, h, angle=0.0, frame=None, color=None, _vis=None):
+        f = def_frame if frame is None else frame
+        col = def_color if color is None else color
+        if not _is_whole_int(f) or f < 0:
+            raise ValueError(f"brush:box: frame needs >=0 int, got {f!r}")
+        if not _is_whole_int(col):
+            raise ValueError(f"brush:box: color needs int, got {col!r}")
+        BRUSH_CALLS["box"] += 1
+        QUADS.append({
+            "frame": STATE["frame"],
+            "sprite": sprite,
+            "cell": f,
+            "depth": depth,
+            "color": col,
+            "points": _brush_corners(x, y, w, h, 0.0 if angle is None else angle),
+        })
+
+    def boxes_fn(_self, lst, count=None, _vis=None):
+        n = len(lst) // 7 if count is None else int(count)
+        if n < 0 or n > 4096:
+            raise ValueError(f"brush:boxes: count {n}")
+        BRUSH_CALLS["boxes"] += 1
+        for i in range(n):
+            base = i * 7
+            x, y, w, h, ang = lst[base + 1], lst[base + 2], lst[base + 3], lst[base + 4], lst[base + 5]
+            f, col = lst[base + 6], lst[base + 7]
+            for nm, val in (("x", x), ("y", y), ("w", w), ("h", h), ("angle", ang)):
+                if not isinstance(val, (int, float)) or isinstance(val, bool) or not math.isfinite(float(val)):
+                    raise ValueError(f"brush:boxes: {nm} needs finite number, got {val!r}")
+            if not _is_whole_int(f) or f < 0:
+                raise ValueError(f"brush:boxes: frame needs >=0 int, got {f!r}")
+            if not _is_whole_int(col):
+                raise ValueError(f"brush:boxes: color needs int, got {col!r}")
+            QUADS.append({
+                "frame": STATE["frame"],
+                "sprite": sprite,
+                "cell": f,
+                "depth": depth,
+                "color": col,
+                "points": _brush_corners(x, y, w, h, ang),
+            })
+
+    return lua.table_from({"box": box_fn, "boxes": boxes_fn})
+
+
 def py_trail_add(mid, owner, opts):
     TRAIL_ADDS.append((STATE["frame"], mid))
 
@@ -430,6 +503,7 @@ _PY = {
     "fire_bullet": py_fire_bullet,
     "sound_play": py_sound_play,
     "draw_quad": py_draw_quad,
+    "draw_brush": py_draw_brush,
     "trail_add": py_trail_add,
     "trail_drop": py_trail_drop,
     "alloc_actor_id": py_alloc_actor_id,
@@ -527,6 +601,7 @@ wa = {
   sound = { play = function(t, s) _py.sound_play(t, s) end },
   draw = {
     quad = function(s) _py.draw_quad(s) end,
+    brush = function(s) return _py.draw_brush(s) end,
     fraction = function() return _py.draw_fraction() end,
   },
   on = {
@@ -898,9 +973,9 @@ check("case 4a: strafe fires after windup=40 at frames_between=4 cadence with di
       len(LAUNCHES) >= 4 and len(TRAIL_ADDS) == len(LAUNCHES) and fuses_valid and hull_zero_init and
       all(shot_frames[i+1] - shot_frames[i] == 5 for i in range(len(shot_frames) - 1)),
       f"shot_frames={shot_frames}, trails={len(TRAIL_ADDS)}")
-check("case 4b: missile_frame steered missiles, draw emitted quads & casings, and pruned stale shots with trail.drop",
-      any(m["sprite"] == 0 for m in MISSILES.values()) and len(QUADS) > 0 and len(TRAIL_DROPS) > 0,
-      f"quads={len(QUADS)}, drops={len(TRAIL_DROPS)}")
+check("case 4b: missile_frame steered missiles, draw emitted quads & casings via brush:boxes, and pruned stale shots with trail.drop",
+      any(m["sprite"] == 0 for m in MISSILES.values()) and len(QUADS) > 0 and BRUSH_CALLS["boxes"] > 0 and len(TRAIL_DROPS) > 0,
+      f"quads={len(QUADS)}, brush_boxes={BRUSH_CALLS['boxes']}, drops={len(TRAIL_DROPS)}")
 check("case 4c: throttled release/loop sounds and fatal hull hit spawns boom + fires + despawns hull+aim+gun",
       len(shot_sounds) >= 2 and len(loop_sounds) >= 2 and len(FIRES) == 3 and len(EXPLODES) == 1 and parts_despawned,
       f"sounds={len(SOUNDS)}, fires={len(FIRES)}, explodes={len(EXPLODES)}, parts_dead={parts_despawned}")

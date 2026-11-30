@@ -1,4 +1,11 @@
-# Project X Effects SDK
+# Project X Effects Overlay (`wf.sdk` 0.4.0+)
+
+This folder (`spec/lua_sdk/wf_sdk/`) is WormBench-Sol's maintained overlay of
+the Project X effect helpers (`effects/*.lua` and `sprites/px_effects/*`) that
+ship inside `wf.sdk` 0.4.0+ (`WormBench-engine/mods/sdk/`, `asset_namespace =
+"wf-lib/px"`, `replaces = ["effects.sdk"]`). Sync `effects/` and
+`sprites/px_effects/` directly into `mods/sdk/`; do not install `wf_sdk/` as a
+separate bundle (`wf.sdk` owns `mod.toml`).
 
 0.4.0 adds the effect emitter (`fx.emitter`), the trail's `noise` and the
 `rainbow` mode on a burst, an arc, a ring, a trail and an emitter. 0.4.1 fixes
@@ -15,14 +22,16 @@ installer whose id shares the longest prefix with it, once, in install order,
 and the log names it. 0.4.4 fixes `custom_explosion.explode` forwarding
 `core` and `rainbow` to `fx.burst`, allows explicit `spark = true`/`glow = true`
 when `preset = "thunder"`, and preserves explicit `trail` / `reach` RGB when
-top-level `color` is set.
+top-level `color` is set. `effects/px_effects.lua` also batches smoke puffs via
+`wa.draw.brush` (`:boxes`) and draws sparks, glows, and burst star/orb glows
+via `brush:box` when `wa.draw.brush` is present (falling back to `wa.draw.quad`
+on older builds).
 
-Shared effect helpers for the Project X ports. This is a library bundle: it
-declares no components, so it never takes a panel slot. A weapon bundle pulls
-it in when it needs one of the exports.
+Shared effect helpers for the Project X ports. A weapon bundle pulls `wf.sdk`
+in when it needs one of the exports:
 
 ```toml
-dependencies = ["effects.sdk"]
+dependencies = ["wf.sdk"]
 ```
 
 ```lua
@@ -50,14 +59,12 @@ from its first weapon is still fine: an effect made by another component of the
 same bundle is assigned to that installer and logged once. Without that, an
 effect with no callback isn't an error, it is invisible.
 
-`trail.BEAM` and `trail.GLOW` are qualified `wf-lib/effects/...` asset paths.
-Put both in the component's `sprites` table; the engine resolves them from this
-bundle's `asset_namespace`.
+`trail.BEAM` and `trail.GLOW` are qualified `wf-lib/px/sprites/px_effects/...`
+asset paths. Put both in the component's `sprites` table; the engine resolves
+them from `wf.sdk`'s `asset_namespace = "wf-lib/px"`.
 
-The `wf-lib/` prefix is the shared-import namespace, not a required folder. A
-library bundle can live at `Mods/effects_sdk` (as this test copy does) or under
-`Mods/wf-lib/effects_sdk`; the export name and `asset_namespace` decide how it
-is imported.
+The `wf-lib/` prefix is the shared-import namespace, not a required folder; the
+export name and `asset_namespace` decide how `wf.sdk` is imported.
 
 ## Owners
 

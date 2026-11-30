@@ -10,7 +10,7 @@ import { fireSequenceMissileActive } from './fireSequence';
  * ports make: `createElectricImpact` (effects_methods.c:2) and the mine's
  * thunder in `px_electric/lib/taze_mine.lua`.
  *
- * The two presets mirror `fx.PRESETS` in `effects_sdk/libs/px_effects.lua`, so a
+ * The two presets mirror `fx.PRESETS` in `wf_sdk/effects/px_effects.lua`, so a
  * card set to a preset emits the same table the library would have built.
  */
 /**

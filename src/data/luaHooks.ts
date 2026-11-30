@@ -88,7 +88,7 @@ export const CLAIM_KEYS_MODELLED = [
 ] as const;
 
 /**
- * Claim behaviour flags (`spec/lua_sdk/verbs.md`) that affect runtime selection,
+ * Claim behaviour flags (`spec/lua_sdk/reference/verbs.md`) that affect runtime selection,
  * firing or cave availability without carrying a callback body or record table.
  * The generator does not re-emit these keys on Claim, so imports surface them.
  */

@@ -31,6 +31,7 @@ WORMS = []
 RECORDS = {}
 LOG = []
 QUADS = []
+BRUSH_CALLS = {"box": 0, "boxes": 0}
 EVENTS = []
 DRAW = []
 MSG = []
@@ -144,7 +145,91 @@ def quad(*args):
     )
 
 
+def _brush_corners(x, y, w, h, angle):
+    hw, hh = float(w) / 2.0, float(h) / 2.0
+    ang = float(angle)
+    s, c = (0.0, 1.0) if ang == 0.0 else (math.sin(ang), math.cos(ang))
+    return [
+        (float(x) + dx * c - dy * s, float(y) + dx * s + dy * c)
+        for dx, dy in ((-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh))
+    ]
+
+
+def _is_whole_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def make_brush(spec):
+    sprite = spec["sprite"]
+    if not isinstance(sprite, str) or not sprite:
+        raise ValueError("wa.draw.brush: sprite needs a sheet")
+    blend = spec["blend"]
+    if blend not in (None, "alpha", "add"):
+        raise ValueError(f"wa.draw.brush: blend {blend!r}")
+    def_frame = spec["frame"] if spec["frame"] is not None else 0
+    def_color = spec["color"] if spec["color"] is not None else 0xFFFFFFFF
+
+    def box_fn(_self, x, y, w, h, angle=0.0, frame=None, color=None, _vis=None):
+        f = def_frame if frame is None else frame
+        col = def_color if color is None else color
+        if not _is_whole_int(f) or f < 0:
+            raise ValueError(f"brush:box: frame needs >=0 int, got {f!r}")
+        if not _is_whole_int(col):
+            raise ValueError(f"brush:box: color needs int, got {col!r}")
+        BRUSH_CALLS["box"] += 1
+        pts = _brush_corners(x, y, w, h, 0.0 if angle is None else angle)
+        QUADS.append(
+            {
+                "sprite": sprite,
+                "frame": int(f),
+                "blend": blend or "alpha",
+                "color": int(col),
+                "x1": pts[0][0],
+                "y1": pts[0][1],
+                "x2": pts[1][0],
+                "y2": pts[1][1],
+                "x3": pts[2][0],
+                "y3": pts[2][1],
+            }
+        )
+
+    def boxes_fn(_self, lst, count=None, _vis=None):
+        n = len(lst) // 7 if count is None else int(count)
+        if n < 0 or n > 4096:
+            raise ValueError(f"brush:boxes: count {n}")
+        BRUSH_CALLS["boxes"] += 1
+        for i in range(n):
+            base = i * 7
+            x, y, w, h, ang = lst[base + 1], lst[base + 2], lst[base + 3], lst[base + 4], lst[base + 5]
+            f, col = lst[base + 6], lst[base + 7]
+            for nm, val in (("x", x), ("y", y), ("w", w), ("h", h), ("angle", ang)):
+                if not isinstance(val, (int, float)) or isinstance(val, bool) or not math.isfinite(float(val)):
+                    raise ValueError(f"brush:boxes: {nm} needs finite number, got {val!r}")
+            if not _is_whole_int(f) or f < 0:
+                raise ValueError(f"brush:boxes: frame needs >=0 int, got {f!r}")
+            if not _is_whole_int(col):
+                raise ValueError(f"brush:boxes: color needs int, got {col!r}")
+            pts = _brush_corners(x, y, w, h, ang)
+            QUADS.append(
+                {
+                    "sprite": sprite,
+                    "frame": int(f),
+                    "blend": blend or "alpha",
+                    "color": int(col),
+                    "x1": pts[0][0],
+                    "y1": pts[0][1],
+                    "x2": pts[1][0],
+                    "y2": pts[1][1],
+                    "x3": pts[2][0],
+                    "y3": pts[2][1],
+                }
+            )
+
+    return lua.table_from({"box": box_fn, "boxes": boxes_fn})
+
+
 wa.draw.quad = quad
+wa.draw.brush = make_brush
 wa.on = lua.table()
 wa.on.draw = lambda fn: DRAW.append(fn)
 wa.on.worm_message = lambda fn, opts=None: MSG.append(fn)
@@ -182,6 +267,8 @@ def step(n=1):
     for _ in range(n):
         WORLD["frame"] += 1
         QUADS.clear()
+        BRUSH_CALLS["box"] = 0
+        BRUSH_CALLS["boxes"] = 0
         EVENTS.clear()
         for fn in BODY:
             for w in WORMS:
@@ -749,6 +836,47 @@ check(
     "16: single-shot (shots_to_fire=1) shots_fired increment does not re-trigger firing strip",
     len(fire_single_after) == 0,
     f"after={fire_single_after}",
+)
+
+# 17. Swing echo ghosts batch into 1 brush:boxes call and live art draws via brush:box.
+sb.hold(
+    build_ctx("w.echoswing"),
+    lua.table_from(
+        {
+            "weapon": "w.echoswing",
+            "sheet": "echo_sword.png",
+            "silent_sheet": "silent.png",
+            "frames": 1,
+            "draw_hand": False,
+            "swing": lua.table_from(
+                {
+                    "ticks": 10,
+                    "keys": lua.table_from(
+                        [
+                            lua.table_from({"t": 0, "angle": -30}),
+                            lua.table_from({"t": 10, "angle": 90}),
+                        ]
+                    ),
+                    "echo": lua.table_from({"count": 3, "every": 1, "fade": 0.6, "blend": "add"}),
+                }
+            ),
+        }
+    ),
+)
+for rec in RECORDS.values():
+    rec["turn"] = False
+w_echo = register_worm(make_worm_data(8, "w.echoswing", aim=0.5, state="ready"))
+WORLD["keys"]["space"] = True
+step(1)
+WORLD["keys"]["space"] = False
+step(4)
+echo_quads = [q for q in QUADS if q["sprite"] == "echo_sword.png"]
+echo_add = [q for q in echo_quads if q["blend"] == "add"]
+echo_alpha = [q for q in echo_quads if q["blend"] == "alpha"]
+check(
+    "17: swing echo ghosts batch into 1 brush:boxes call alongside 1 live brush:box",
+    len(echo_add) == 3 and len(echo_alpha) == 1 and BRUSH_CALLS["boxes"] == 1 and BRUSH_CALLS["box"] >= 1,
+    f"echo_add={len(echo_add)}, echo_alpha={len(echo_alpha)}, brush_calls={BRUSH_CALLS}",
 )
 
 print()

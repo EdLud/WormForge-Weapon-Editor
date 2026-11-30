@@ -44,6 +44,7 @@ DOSES = []
 CUTS = []
 RIBBONS = []
 QUADS = []
+BRUSH_CALLS = {"box": 0, "boxes": 0}
 TRAILS = []
 FIRES = []
 TERRAIN_WALL_X = None
@@ -109,6 +110,8 @@ def py_reset(seed=13579):
     CUTS.clear()
     RIBBONS.clear()
     QUADS.clear()
+    BRUSH_CALLS["box"] = 0
+    BRUSH_CALLS["boxes"] = 0
     TRAILS.clear()
     FIRES.clear()
 
@@ -368,6 +371,51 @@ def py_draw_quad(q):
     })
 
 
+def _is_whole_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def py_draw_brush(spec):
+    sprite = spec["sprite"]
+    if not isinstance(sprite, str) or not sprite:
+        raise ValueError("wa.draw.brush: sprite needs a sheet")
+    blend = spec["blend"]
+    if blend not in (None, "alpha", "add"):
+        raise ValueError(f"wa.draw.brush: blend {blend!r}")
+    def_frame = spec["frame"] if spec["frame"] is not None else 0
+    def_color = spec["color"] if spec["color"] is not None else 0xFFFFFFFF
+
+    def box_fn(_self, x, y, w, h, angle=0.0, frame=None, color=None, _vis=None):
+        f = def_frame if frame is None else frame
+        col = def_color if color is None else color
+        if not _is_whole_int(f) or f < 0:
+            raise ValueError(f"brush:box: frame needs >=0 int, got {f!r}")
+        if not _is_whole_int(col):
+            raise ValueError(f"brush:box: color needs int, got {col!r}")
+        BRUSH_CALLS["box"] += 1
+        QUADS.append({"frame": STATE["frame"], "sprite": sprite, "color": col})
+
+    def boxes_fn(_self, lst, count=None, _vis=None):
+        n = len(lst) // 7 if count is None else int(count)
+        if n < 0 or n > 4096:
+            raise ValueError(f"brush:boxes: count {n}")
+        BRUSH_CALLS["boxes"] += 1
+        for i in range(n):
+            base = i * 7
+            f, col = lst[base + 6], lst[base + 7]
+            for idx in range(1, 6):
+                val = lst[base + idx]
+                if not isinstance(val, (int, float)) or isinstance(val, bool) or not math.isfinite(float(val)):
+                    raise ValueError(f"brush:boxes: bad coord/angle {val!r}")
+            if not _is_whole_int(f) or f < 0:
+                raise ValueError(f"brush:boxes: frame needs >=0 int, got {f!r}")
+            if not _is_whole_int(col):
+                raise ValueError(f"brush:boxes: color needs int, got {col!r}")
+            QUADS.append({"frame": STATE["frame"], "sprite": sprite, "color": col})
+
+    return lua.table_from({"box": box_fn, "boxes": boxes_fn})
+
+
 def py_draw_trail(spec):
     rec = {"frame": STATE["frame"], "sprite": spec["sprite"], "pts": [], "dead": False}
     TRAILS.append(rec)
@@ -419,6 +467,7 @@ _PY = {
     "record_hit": py_record_hit,
     "draw_ribbon": py_draw_ribbon,
     "draw_quad": py_draw_quad,
+    "draw_brush": py_draw_brush,
     "draw_trail": py_draw_trail,
     "trail_push": py_trail_push,
     "trail_remove": py_trail_remove,
@@ -476,6 +525,7 @@ wa = {
   draw = {
     ribbon = function(r) _py.draw_ribbon(r) end,
     quad = function(q) _py.draw_quad(q) end,
+    brush = function(s) return _py.draw_brush(s) end,
     trail = make_trail,
     random = function() return 0.5 end,
   },
@@ -1126,9 +1176,9 @@ check(
 )
 orb_quads_14b = [q for q in QUADS if q["sprite"] == "sprites/test/beam_orb.png"]
 check(
-    "case 14b: a look='trail' claim draws the ribbon painter's buffer halo, core and 6 spiraling mini-orb quads",
-    len(orb_quads_14b) == 8,
-    f"orb_quads={len(orb_quads_14b)}, quads={QUADS}",
+    "case 14b: a look='trail' claim draws the ribbon painter's buffer halo, core and 6 spiraling mini-orb quads in 1 brush:boxes batch",
+    len(orb_quads_14b) == 8 and BRUSH_CALLS["boxes"] >= 1,
+    f"orb_quads={len(orb_quads_14b)}, brush_boxes={BRUSH_CALLS['boxes']}, quads={QUADS}",
 )
 
 py_reset()
@@ -1146,9 +1196,9 @@ step_tick()
 run_draw()
 orb_quads_14c = [q for q in QUADS if q["sprite"] == "sprites/seqbuf/beam_orb.png"]
 check(
-    "case 14c: firing.beam_buffer renders halo + core + 6 spiraling mini-orb quads for sequenced beams",
-    len(orb_quads_14c) == 8,
-    f"orb_quads={len(orb_quads_14c)}, quads={QUADS}",
+    "case 14c: firing.beam_buffer renders halo + core + 6 spiraling mini-orb quads via brush:boxes",
+    len(orb_quads_14c) == 8 and BRUSH_CALLS["boxes"] == 1,
+    f"orb_quads={len(orb_quads_14c)}, brush_boxes={BRUSH_CALLS['boxes']}, quads={QUADS}",
 )
 
 # ---- Case 14d: cone/dissolve beam draws the preview's two passes, tip flare and impact rays ----

@@ -18,7 +18,7 @@ export const MUZZLE_FX_SHEETS = {
 };
 
 export const MUZZLE_SPARK_URLS: string[] = Object.entries(
-  import.meta.glob('../../spec/lua_sdk/effects_sdk/sprites/px_effects/spark/frame*.png', {
+  import.meta.glob('../../spec/lua_sdk/wf_sdk/sprites/px_effects/spark/frame*.png', {
     eager: true,
     import: 'default',
   }) as Record<string, string>,

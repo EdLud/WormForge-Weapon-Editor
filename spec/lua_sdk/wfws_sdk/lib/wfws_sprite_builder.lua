@@ -1106,7 +1106,18 @@ end
 
 -- One quad spec, refilled per draw: no table in the render callback.
 local HOLD_QUAD = { depth = HOLD_DEPTH, points = { {}, {}, {}, {} } }
+local HOLD_ECHO_BUF = {}
 local HOLD_OPAQUE = 0xFFFFFFFF
+
+local function hold_make_brush(sheet, blend)
+  if not (sheet and wa and wa.draw and wa.draw.brush) then return nil end
+  local ok, brush = pcall(wa.draw.brush, {
+    sprite = sheet,
+    blend = blend or "alpha",
+    depth = HOLD_DEPTH,
+  })
+  return ok and brush or nil
+end
 
 -- `hold_quad` colours the quad from an alpha, because `wa.draw.quad` takes
 -- 0xAARRGGBB and `gpu.rs::quad_tint` premultiplies it: an alpha below 1 fades
@@ -1117,7 +1128,14 @@ local function hold_colour(alpha)
   return math.floor(alpha * 255.0 + 0.5) * 0x1000000 + 0xFFFFFF
 end
 
-local function hold_quad(sheet, cx, cy, angle, half_w, half_h, facing, frame, worm, alpha, blend)
+local function hold_quad(sheet, cx, cy, angle, half_w, half_h, facing, frame, worm, alpha, blend, brush)
+  if brush ~= nil then
+    local w = half_w * 2 * (facing < 0 and -1 or 1)
+    local h = half_h * 2
+    brush:box(cx, cy, w, h, angle, math.floor(frame or 0), hold_colour(alpha), worm)
+    return
+  end
+  if not (wa.draw and wa.draw.quad) then return end
   local cos, sin = wa.math.cos(angle), wa.math.sin(angle)
   local pts = HOLD_QUAD.points
   if facing < 0 then
@@ -1227,25 +1245,18 @@ local function hold_draw_extra_hand(entry, w, rot, base, facing, pose, fire_pass
     xy = xy + xox * sr + xoy * cr
   end
   local x_half = (x.size or HOLD_HAND_CELL) * xsize * 0.5
-  hold_quad(x.sheet or entry.hand, xx, xy, x_ang, x_half, x_half, facing, 0, w, alpha or 1)
+  hold_quad(x.sheet or entry.hand, xx, xy, x_ang, x_half, x_half, facing, 0, w, alpha or 1, nil,
+    x.brush or entry.hand_brush)
 end
 
--- `alpha_mul` and `blend` are the echo trail's: a ghost is this same quad at an
--- earlier tick, fainter and (usually) additive. `weapon_only` leaves the hand
--- out, because the hand is anchored to the worm: a smear of it reads as a bug,
--- not as motion.
-local function hold_draw_aim(entry, w, ws, pose, firing_hold, alpha_mul, blend, weapon_only,
-                             aim_ov, facing_ov, full_size)
+-- Shared aim-pose geometry for both the live weapon quad and batched swing echoes.
+local function hold_weapon_pose(entry, w, ws, pose, firing_hold, alpha_mul, aim_ov, facing_ov, full_size)
   local pi = math.pi
   local facing = (facing_ov or w.facing) < 0 and -1 or 1
   local static = entry.static_angles
   local a = static and 0.5 or (aim_ov or w.aim or 0.5)
   local rot = (1.0 - a) * pi
   local rot_w = rot + pi * entry.weap_radial_rotation
-  local rot_h = rot - pi * entry.hand_radial_rotation
-  -- Aim frames use `counter - 1`; the engine's first one is deliberately blank.
-  -- A firing frame shows the art at full size, as `draw_holds` does, and so
-  -- does a swing: the clip is the whole animation, not an aim being drawn out.
   local base = (firing_hold or full_size) and 1.0 or hold_grow(ws.counter - 1)
   local scale = pose and pose.scale or 1
   local size = base * entry.weap_scale * scale
@@ -1259,16 +1270,10 @@ local function hold_draw_aim(entry, w, ws, pose, firing_hold, alpha_mul, blend, 
 
   local cx = w.x + facing * wa.math.sin(rot_w) * entry.weap_radius
   local cy = w.y - wa.math.cos(rot_w) * entry.weap_radius
-  -- The swing's own angle goes in before the side mirror, so the art cuts the
-  -- same way on both sides of the worm (a positive angle always lifts it).
-  local swing = pose and pose.angle and (pose.angle * pi / 180.0) or 0
+  local swing_ang = pose and pose.angle and (pose.angle * pi / 180.0) or 0
   local ang = ((static and static.weap * pi
-    or (pi - pi * a - pi * (1.0 - entry.weap_rotation))) + swing) * facing
+    or (pi - pi * a - pi * (1.0 - entry.weap_rotation))) + swing_ang) * facing
 
-  -- `offset = { x, y }`: the art nudged inside its own cell, scaled with the
-  -- art like `size`/`angle` on the flight builder. Mirrored with the side and
-  -- turned with the drawn angle, so an off-centre grip stays put at every aim.
-  -- A swing's `dx`/`dy` is the same channel, added to it.
   local ox = (entry.ox + (pose and pose.dx or 0)) * size
   local oy = (entry.oy + (pose and pose.dy or 0)) * size
   if ox ~= 0 or oy ~= 0 then
@@ -1277,10 +1282,24 @@ local function hold_draw_aim(entry, w, ws, pose, firing_hold, alpha_mul, blend, 
     cx = cx + ox * cr - oy * sr
     cy = cy + ox * sr + oy * cr
   end
-  hold_quad(entry.sheet, cx, cy, ang,
-    entry.cell_w * size * 0.5, entry.cell_h * size * 0.5, facing, frame, w, alpha, blend)
+  return cx, cy, ang, entry.cell_w * size * 0.5, entry.cell_h * size * 0.5,
+    facing, frame, alpha, base, rot, a, static
+end
+
+-- `alpha_mul` and `blend` are the echo trail's: a ghost is this same quad at an
+-- earlier tick, fainter and (usually) additive. `weapon_only` leaves the hand
+-- out, because the hand is anchored to the worm: a smear of it reads as a bug,
+-- not as motion.
+local function hold_draw_aim(entry, w, ws, pose, firing_hold, alpha_mul, blend, weapon_only,
+                             aim_ov, facing_ov, full_size)
+  local pi = math.pi
+  local cx, cy, ang, half_w, half_h, facing, frame, alpha, base, rot, a, static =
+    hold_weapon_pose(entry, w, ws, pose, firing_hold, alpha_mul, aim_ov, facing_ov, full_size)
+  local sheet_brush = (blend == "add") and entry.echo_brush or entry.sheet_brush
+  hold_quad(entry.sheet, cx, cy, ang, half_w, half_h, facing, frame, w, alpha, blend, sheet_brush)
 
   if not weapon_only and entry.hand and entry.draw_hand ~= false then
+    local rot_h = rot - pi * entry.hand_radial_rotation
     local hx = w.x + facing * wa.math.sin(rot_h) * entry.hand_radius
     local hy = w.y - wa.math.cos(rot_h) * entry.hand_radius
     local h_ang = (static and static.hand * pi or (rot + pi * entry.hand_rotation)) * facing
@@ -1299,7 +1318,7 @@ local function hold_draw_aim(entry, w, ws, pose, firing_hold, alpha_mul, blend, 
       hy = hy + hox * sr + hoy * cr
     end
     local h_half = (entry.hand_size or HOLD_HAND_CELL) * hsize * 0.5
-    hold_quad(entry.hand, hx, hy, h_ang, h_half, h_half, facing, 0, w, alpha)
+    hold_quad(entry.hand, hx, hy, h_ang, h_half, h_half, facing, 0, w, alpha, nil, entry.hand_brush)
   end
 
   if not weapon_only then
@@ -1345,7 +1364,7 @@ local function hold_draw_role(entry, role, phase, w)
   local cell_w = role.cell_w or HOLD_HAND_CELL
   local cell_h = role.cell_h or HOLD_HAND_CELL
   hold_quad(role.sheet, cx, cy, ang,
-    cell_w * size * 0.5, cell_h * size * 0.5, facing, frame, w, 1)
+    cell_w * size * 0.5, cell_h * size * 0.5, facing, frame, w, 1, nil, role.sheet_brush)
 
   if role.hand and role.draw_hand ~= false then
     local hx = w.x + facing * wa.math.sin(rot_h) * role.hand_radius
@@ -1361,7 +1380,7 @@ local function hold_draw_role(entry, role, phase, w)
       hx = hx + hox * cr - hoy * sr
       hy = hy + hox * sr + hoy * cr
     end
-    hold_quad(role.hand, hx, hy, h_ang, h_half, h_half, facing, 0, w, 1)
+    hold_quad(role.hand, hx, hy, h_ang, h_half, h_half, facing, 0, w, 1, nil, role.hand_brush)
   end
 
   hold_draw_extra_hand(entry, w, rot, 1.0, facing, nil, true)
@@ -1596,7 +1615,7 @@ end
 
 local function hold_ensure_hook()
   if hold_hooked then return end
-  if not (wa.on and wa.on.draw and wa.draw and wa.draw.quad) then
+  if not (wa.on and wa.on.draw and wa.draw and (wa.draw.brush or wa.draw.quad)) then
     wa.log("wfws_sprite_builder.hold: this engine build has no wa.on.draw/wa.draw.quad")
     return
   end
@@ -1679,13 +1698,39 @@ local function hold_ensure_hook()
               end
               local echo = entry.clip and entry.clip.echo
               if echo and tick then
-                for k = echo.count, 1, -1 do
-                  local gt = tick - k * echo.every
-                  if gt >= 0 then
-                    local ghost = M.clip_pose(entry.clip, gt)
-                    if ghost then
-                      hold_draw_aim(entry, w, ws, ghost, false,
-                        echo.fade ^ k, echo.blend, true, aim_ov, face_ov, true)
+                if entry.echo_brush ~= nil then
+                  local echo_out = 0
+                  for k = echo.count, 1, -1 do
+                    local gt = tick - k * echo.every
+                    if gt >= 0 then
+                      local ghost = M.clip_pose(entry.clip, gt)
+                      if ghost then
+                        local gcx, gcy, gang, ghw, ghh, gf, gframe, galpha =
+                          hold_weapon_pose(entry, w, ws, ghost, false, echo.fade ^ k, aim_ov, face_ov, true)
+                        local o = echo_out * 7
+                        HOLD_ECHO_BUF[o + 1] = gcx
+                        HOLD_ECHO_BUF[o + 2] = gcy
+                        HOLD_ECHO_BUF[o + 3] = ghw * 2 * (gf < 0 and -1 or 1)
+                        HOLD_ECHO_BUF[o + 4] = ghh * 2
+                        HOLD_ECHO_BUF[o + 5] = gang
+                        HOLD_ECHO_BUF[o + 6] = math.floor(gframe or 0)
+                        HOLD_ECHO_BUF[o + 7] = hold_colour(galpha)
+                        echo_out = echo_out + 1
+                      end
+                    end
+                  end
+                  if echo_out > 0 then
+                    entry.echo_brush:boxes(HOLD_ECHO_BUF, echo_out, w)
+                  end
+                else
+                  for k = echo.count, 1, -1 do
+                    local gt = tick - k * echo.every
+                    if gt >= 0 then
+                      local ghost = M.clip_pose(entry.clip, gt)
+                      if ghost then
+                        hold_draw_aim(entry, w, ws, ghost, false,
+                          echo.fade ^ k, echo.blend, true, aim_ov, face_ov, true)
+                      end
                     end
                   end
                 end
@@ -1838,15 +1883,25 @@ function M.hold(ctx, spec)
       oy = (role_off and role_off.y) or off.y or 0,
       hox = (role_hand_off and role_hand_off.x) or hand_off.x or 0,
       hoy = (role_hand_off and role_hand_off.y) or hand_off.y or 0,
+      sheet_brush = hold_make_brush(role_spec.sheet, "alpha"),
+      hand_brush = role_spec.hand and hold_make_brush(role_spec.hand, "alpha") or nil,
     }
   end
   local fire = normalize_role(spec.fire)
   local buffer_role = normalize_role(spec.buffer)
   -- The melee strike. It needs the clip: the hit frame is a tick of the swing.
   local melee = swing.prepare_melee(spec.melee, clip)
+  local sheet_brush = hold_make_brush(spec.sheet, "alpha")
+  local echo_brush = (clip and clip.echo and clip.echo.blend == "add")
+    and hold_make_brush(spec.sheet, "add")
+    or sheet_brush
+  local hand_brush = spec.hand and hold_make_brush(spec.hand, "alpha") or nil
   local entry = {
     weapon = weapon,
     sheet = spec.sheet,
+    sheet_brush = sheet_brush,
+    echo_brush = echo_brush,
+    hand_brush = hand_brush,
     silent = silent,
     muted = false,
     clip = clip,
@@ -1899,6 +1954,7 @@ function M.hold(ctx, spec)
           size = spec.extra_hand.size or spec.hand_size or HOLD_HAND_CELL,
           ox = (type(spec.extra_hand.offset) == "table" and spec.extra_hand.offset.x) or 0,
           oy = (type(spec.extra_hand.offset) == "table" and spec.extra_hand.offset.y) or 0,
+          brush = hold_make_brush(spec.extra_hand.sheet or spec.hand, "alpha"),
           fire_draw = spec.extra_hand.fire_draw,
           -- The firing pass's own grip, nil when unset ("the aiming numbers").
           fire = (spec.extra_hand.fire_radius ~= nil

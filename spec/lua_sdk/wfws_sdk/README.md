@@ -699,3 +699,7 @@ Deterministic 50 Hz `wa.draw.brush` particle runtime for projectile trails and b
 - **One-shot bursts**: `trail.burst(pool, count, x, y, dir_deg, facing, spread_deg?, speed_override?)` spawns `count` particles immediately along `dir_deg`.
 - **Direct trigger**: `trail.trigger(target, worm, opts)` calls `M.burst` for a pool or `target(mx, my, deg, worm, facing)` for a callback function (for example `fx.burst` from `wf.sdk` `wf-lib/effects/px_effects`).
 - **Passive shot listeners**: `trail.on_fire(target, { weapon, msg = "fire" | "release" | "space", count, forward, side, lift, spread, speed, angle_offset, aim_clamp })` observes `FIRE_WEAPON`, `WEAPON_RELEASED`, or rising-edge `keys().space` without claiming `on_fire`. `trail.off_fire(handle)` detaches a listener.
+
+## 1.2.1 Notes
+
+- `wfws_airstrike`, `wfws_firing` (charging orbs, orbiting motes, and tip flares), and `wfws_sprite_builder` (held art and batched swing echoes) now draw through `wa.draw.brush` (`:box` / `:boxes`) when available, falling back automatically to `wa.draw.quad` on older engine DLLs.
