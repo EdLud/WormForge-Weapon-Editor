@@ -8,7 +8,7 @@
 |---|---|---|---|
 | `spec/lua_sdk/wfws_sdk/` | `wf-lib/wfws_sdk/` (`wfws.sdk`) | Sync 1:1 | Complete standalone library bundle (`mod.toml`, `lib/*.lua`, `sprites/*.png`). Shipped in web exports via Vite `?raw` / `import.meta.glob`. |
 | `spec/lua_sdk/wf_sdk/` | `WormBench-engine/mods/sdk/` (`wf.sdk`) | Overlay `effects/` + `sprites/px_effects/` | Partial overlay of our maintained slice inside `wf.sdk` 0.4.0+. Never install `wf_sdk/` as its own bundle (`wf.sdk` owns `mod.toml`, `asset_namespace = "wf-lib/px"`, and `replaces = ["effects.sdk"]`). |
-| `spec/lua_sdk/reference/` | Do not sync | Local only | Historical references and API docs (`verbs.md`, `px_sprite_builder.lua`, `px_fire_seq/`). |
+| `spec/lua_sdk/.reference/` | Do not sync | Local only | Historical references and API docs (`verbs.md`, `px_sprite_builder.lua`, `px_fire_seq/`). |
 
 ## Overlay details (`wf_sdk/` -> `WormBench-engine/mods/sdk/`)
 
