@@ -30,10 +30,10 @@ export {
 } from './packExporter';
 
 /**
- * The library bundle web exports ship (`wf-lib/wfws_sdk/`).
- * Effects libraries live in WormBench's `wf.sdk` (`Mods/wf-lib/sdk/`) and are
- * never bundled here, because shipping `effects_sdk` alongside `dependencies = ["wf.sdk"]`
- * triggers ambiguous library export errors at load.
+ * `wfws.sdk` as `spec/` holds it, for an export that asks for it explicitly
+ * (`emitPack(pack, { bundleSdks: true })`). No export does by default: see
+ * `shouldBundleSdks`. Effects libraries live in WormBench's `wf.sdk`
+ * (`Mods/wf-lib/sdk/`) and are never bundled.
  */
 const LIBRARIES: PackLibraries = {
   wfws: {
@@ -53,12 +53,16 @@ export function isDesktopBuild(): boolean {
 }
 
 /**
- * Web exports bundle `wf-lib/wfws_sdk/` so browser downloads stay
- * self-contained. Tauri desktop EXE exports omit `wf-lib/` so older local
- * executables do not overwrite newer installed or server SDKs.
+ * No export bundles `wf-lib/`, web or desktop. The libraries reach players
+ * through WormBench's catalogue (Check Online), which installs them into
+ * `Mods/wf-lib/` and keeps them updated. A ZIP unpacked over that folder
+ * changes files the catalogue installed, so WormBench marks the library as
+ * locally changed and Update all skips it from then on, and whatever version
+ * the ZIP carries wins, an older one included. The bundle's `mod.toml` still
+ * declares its dependencies (`wfws.sdk`, `wf.sdk`).
  */
 export function shouldBundleSdks(): boolean {
-  return !isDesktopBuild();
+  return false;
 }
 
 /** The `wfws.sdk` sheets, fetched from `spec/` at export time. */

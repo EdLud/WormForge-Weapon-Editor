@@ -17,10 +17,10 @@ working and `sb.PX_POSTURE` / `sb.PX_HANDS` are still available.
 
 ## Install
 
-Copy the `wfws_sdk` folder into `WormBench/Mods/wf-lib/` (any folder name works;
-the dependency id is what matters), next to `wf-lib/sdk` (`wf.sdk`). Web exports
-declare `wfws.sdk` and ship this folder at `wf-lib/wfws_sdk/`, so unpacking a
-ZIP into `Mods/` puts it in the right place; it only needs to be installed once.
+Install it from **Check Online**, which puts it in `WormBench/Mods/wf-lib/`
+next to `wf.sdk` and keeps it updated. A weapon declares `wfws.sdk` in its
+`mod.toml`; the editor's exports don't ship this folder, so unpacking one never
+replaces the copy Check Online installed.
 
 ## Why it exists
 

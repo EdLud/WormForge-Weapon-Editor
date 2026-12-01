@@ -400,7 +400,8 @@ export interface PackLibraries {
  *
  * The order is the layout the engine expects: the bundle folder, one module per
  * component under `weapons/`, the shared `mod.toml` and one profile, then
- * `wf-lib/wfws_sdk/` beside it on web builds.
+ * `wf-lib/wfws_sdk/` beside it when `libraries.wfws` is given (no default
+ * export gives it: `modExporter.ts`'s `shouldBundleSdks`).
  */
 export async function emitPackFiles(
   pack: PackProject,
@@ -482,10 +483,10 @@ export async function emitPackFiles(
   }
   await put(`${packFolder}/profiles/${profileName}.toml`, profileToml);
 
-  // Web exports include `wf-lib/wfws_sdk/` so browser downloads unpack
-  // straight into `Mods/`. Desktop EXE builds pass `{}` so older local
-  // executables do not overwrite newer server or installed SDKs; the weapon
-  // bundle's `mod.toml` still declares its dependencies (`wfws.sdk`, `wf.sdk`).
+  // Only when a caller passes `libraries.wfws`: exports pass `{}`, since the
+  // catalogue installs and updates `Mods/wf-lib/` (`shouldBundleSdks`). The
+  // weapon bundle's `mod.toml` declares its dependencies (`wfws.sdk`, `wf.sdk`)
+  // either way.
   const wfws = libraries.wfws;
   if (wfws) {
     await put('wf-lib/wfws_sdk/mod.toml', wfws.modToml);
